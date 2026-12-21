@@ -1,0 +1,6 @@
+{
+  "name": "Apex Chess",
+  "description": "Online chess studio with Standard, Chess960, Atomic, King of the Hill, Three-Check, Antichess, Horde, Crazyhouse, Racing Kings, Stockfish AI, live multiplayer rooms, and an AI Custom Piece Forge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

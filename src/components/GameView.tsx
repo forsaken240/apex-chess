@@ -1,0 +1,888 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Flag,
+  Handshake,
+  RotateCw,
+  Send,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  applyAbility,
+  applyDrop,
+  applyMove,
+  fromAlgebraic,
+  getLegalDrops,
+  getLegalMoves,
+  toFEN,
+} from '../shared/chessEngine';
+import { chooseBotDecision, evaluatePosition } from '../shared/customBot';
+import type {
+  ActiveAbilityRequest,
+  BoardTheme,
+  ChatMessage,
+  CustomAbility,
+  GameState,
+  OpponentType,
+  PieceColor,
+  PlayerInfo,
+  SquareCoord,
+  StandardPieceType,
+  StockfishEval,
+  TimeControl,
+  VisualEffect,
+} from '../shared/types';
+import { CHESS_MODES } from '../shared/types';
+import { StockfishClient } from '../game/stockfishClient';
+import { soundEngine } from '../game/soundEngine';
+import { BOARD_THEMES, ChessBoard } from './ChessBoard';
+import { StandardPieceSvg } from './ChessPieces';
+import { CustomPieceInspector } from './CustomPieceInspector';
+
+interface GameViewProps {
+  game: GameState;
+  opponentType: OpponentType;
+  playerRole: PieceColor | 'spectator' | 'both';
+  playerName: string;
+  players?: { w: PlayerInfo | null; b: PlayerInfo | null };
+  timeControl: TimeControl;
+  clocks: { w: number; b: number };
+  skillLevel: number;
+  userElo?: number;
+  lastEloChange?: { eloBefore: number; eloAfter: number; eloDelta: number } | null;
+  roomCode?: string;
+  drawOfferBy?: PieceColor | null;
+  chat?: ChatMessage[];
+  theme: BoardTheme;
+  onChangeTheme: (t: BoardTheme) => void;
+  onLocalStateUpdate: (next: GameState, mover: PieceColor) => void;
+  onWsMove: (from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => void;
+  onWsDrop: (pieceType: StandardPieceType, to: SquareCoord) => void;
+  onWsAbility: (req: ActiveAbilityRequest) => void;
+  onWsResign: () => void;
+  onWsDrawOffer: () => void;
+  onWsDrawAccept: () => void;
+  onWsRematch: () => void;
+  onWsChat: (text: string) => void;
+  onLocalResign: () => void;
+  onLocalRematch: () => void;
+  onExit: () => void;
+}
+
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem.toString().padStart(2, '0')}`;
+}
+
+export function GameView({
+  game,
+  opponentType,
+  playerRole,
+  players,
+  timeControl,
+  clocks,
+  skillLevel,
+  userElo,
+  lastEloChange,
+  roomCode,
+  drawOfferBy,
+  chat = [],
+  theme,
+  onChangeTheme,
+  onLocalStateUpdate,
+  onWsMove,
+  onWsDrop,
+  onWsAbility,
+  onWsResign,
+  onWsDrawOffer,
+  onWsDrawAccept,
+  onWsRematch,
+  onWsChat,
+  onLocalResign,
+  onLocalRematch,
+  onExit,
+}: GameViewProps) {
+  const [flipped, setFlipped] = useState(playerRole === 'b');
+  const [muted, setMuted] = useState(soundEngine.muted);
+  const [selectedSquare, setSelectedSquare] = useState<SquareCoord | null>(null);
+  const [inspectedSquare, setInspectedSquare] = useState<SquareCoord | null>(null);
+  const [activeAbility, setActiveAbility] = useState<{ piecePos: SquareCoord; ability: CustomAbility } | null>(null);
+  const [selectedDropType, setSelectedDropType] = useState<StandardPieceType | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{
+    from: SquareCoord;
+    to: SquareCoord;
+    color: PieceColor;
+  } | null>(null);
+  const [activeEffects, setActiveEffects] = useState<VisualEffect[]>([]);
+  const [sfEval, setSfEval] = useState<StockfishEval | null>(null);
+  const [engineThinking, setEngineThinking] = useState(false);
+  const [engineLabel, setEngineLabel] = useState<string>('Stockfish 19');
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+
+  const sfRef = useRef<StockfishClient | null>(null);
+  const moveLogRef = useRef<HTMLDivElement>(null);
+  const prevHistoryLenRef = useRef<number>(game.history.length);
+
+  const modeMeta = CHESS_MODES.find((m) => m.id === game.mode);
+
+  const canInteract = useMemo(() => {
+    if (game.status !== 'active') return false;
+    if (opponentType === 'local' || playerRole === 'both') return true;
+    if (playerRole === 'spectator') return false;
+    return game.turn === playerRole;
+  }, [game.status, game.turn, opponentType, playerRole]);
+
+  // Initialize Stockfish Web Worker when playing against AI
+  useEffect(() => {
+    if (opponentType !== 'stockfish') return;
+    const client = new StockfishClient();
+    client.onEval((ev) => setSfEval(ev));
+    sfRef.current = client;
+    return () => {
+      client.destroy();
+      sfRef.current = null;
+    };
+  }, [opponentType]);
+
+  // Trigger sound + visual effects on incoming game.effects
+  useEffect(() => {
+    if (game.effects && game.effects.length > 0) {
+      setActiveEffects(game.effects);
+      game.effects.forEach((fx) => soundEngine.playEffect(fx.kind));
+      const timer = window.setTimeout(() => setActiveEffects([]), 1200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [game.effects]);
+
+  // Standard move/capture/check/end sounds
+  useEffect(() => {
+    if (game.history.length > prevHistoryLenRef.current) {
+      const last = game.history[game.history.length - 1];
+      if (!game.effects || game.effects.length === 0) {
+        if (last.notation.includes('x')) soundEngine.playCapture();
+        else if (last.notation.endsWith('+') || last.notation.endsWith('#')) soundEngine.playCheck();
+        else soundEngine.playMove();
+      }
+      if (moveLogRef.current) {
+        moveLogRef.current.scrollTop = moveLogRef.current.scrollHeight;
+      }
+    }
+    prevHistoryLenRef.current = game.history.length;
+  }, [game.history.length, game.effects, game.history]);
+
+  useEffect(() => {
+    if (game.status !== 'active' && game.status !== 'waiting') {
+      const won =
+        playerRole === 'both'
+          ? game.winner === 'w'
+          : game.winner === playerRole;
+      soundEngine.playGameEnd(won);
+    }
+  }, [game.status, game.winner, playerRole]);
+
+  // Clear selection when turn changes
+  useEffect(() => {
+    setSelectedSquare(null);
+    setActiveAbility(null);
+    setSelectedDropType(null);
+  }, [game.turn, game.history.length]);
+
+  // Stockfish / Variant AI turn execution
+  useEffect(() => {
+    if (opponentType !== 'stockfish') return;
+    if (game.status !== 'active') return;
+    if (playerRole === 'both' || playerRole === 'spectator') return;
+    if (game.turn === playerRole) return;
+
+    let cancelled = false;
+    setEngineThinking(true);
+
+    const runAi = async () => {
+      const useNativeStockfish =
+        (game.mode === 'standard' || game.mode === 'chess960') && sfRef.current?.isAvailable();
+
+      await new Promise((r) => window.setTimeout(r, 380));
+      if (cancelled) return;
+
+      if (useNativeStockfish && sfRef.current) {
+        setEngineLabel('Stockfish 19');
+        const fen = toFEN(game);
+        const sfRes = await sfRef.current.findBestMove(fen, {
+          skillLevel,
+          isChess960: game.mode === 'chess960',
+        });
+        if (cancelled) return;
+        if (sfRes?.uci && sfRes.uci.length >= 4) {
+          const from = fromAlgebraic(sfRes.uci.slice(0, 2));
+          const to = fromAlgebraic(sfRes.uci.slice(2, 4));
+          const promo = sfRes.uci[4] as StandardPieceType | undefined;
+          if (from && to) {
+            const applied = applyMove(game, from, to, promo);
+            if (applied.ok) {
+              if (sfRes.eval) setSfEval(sfRes.eval);
+              onLocalStateUpdate(applied.state, game.turn);
+              setEngineThinking(false);
+              return;
+            }
+          }
+        }
+      }
+
+      // Custom Engine / Variant fallback (handles all variants & custom abilities!)
+      setEngineLabel(game.mode === 'custom' ? 'Custom Tactical AI' : `${modeMeta?.shortName ?? 'Variant'} AI`);
+      const decision = chooseBotDecision(game, skillLevel);
+      if (cancelled) return;
+
+      if (decision) {
+        if (decision.kind === 'move') {
+          const applied = applyMove(game, decision.from, decision.to, decision.promotion);
+          if (applied.ok) {
+            const cp = evaluatePosition(applied.state, 'w');
+            setSfEval({ type: 'cp', value: Math.round(cp) });
+            onLocalStateUpdate(applied.state, game.turn);
+          }
+        } else if (decision.kind === 'drop') {
+          const applied = applyDrop(game, decision.pieceType, decision.to);
+          if (applied.ok) onLocalStateUpdate(applied.state, game.turn);
+        } else {
+          const applied = applyAbility(game, decision.req);
+          if (applied.ok) onLocalStateUpdate(applied.state, game.turn);
+        }
+      }
+      setEngineThinking(false);
+    };
+
+    void runAi();
+    return () => {
+      cancelled = true;
+      setEngineThinking(false);
+    };
+  }, [game, opponentType, playerRole, skillLevel, modeMeta?.shortName, onLocalStateUpdate]);
+
+  const legalMovesForSelected = useMemo(() => {
+    if (!selectedSquare) return [];
+    return getLegalMoves(game, selectedSquare);
+  }, [game, selectedSquare]);
+
+  const legalDropSquares = useMemo(() => {
+    if (!selectedDropType) return [];
+    return getLegalDrops(game, selectedDropType);
+  }, [game, selectedDropType]);
+
+  const selectedPiece = selectedSquare ? game.board[selectedSquare.rank][selectedSquare.file] : null;
+  void selectedPiece;
+
+  const commitMove = (from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => {
+    if (opponentType === 'multiplayer') {
+      onWsMove(from, to, promotion);
+    } else {
+      const res = applyMove(game, from, to, promotion);
+      if (res.ok) {
+        if (opponentType === 'stockfish' && game.mode !== 'standard' && game.mode !== 'chess960') {
+          setSfEval({ type: 'cp', value: Math.round(evaluatePosition(res.state, 'w')) });
+        }
+        onLocalStateUpdate(res.state, game.turn);
+      }
+    }
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+  };
+
+  const commitDrop = (pieceType: StandardPieceType, to: SquareCoord) => {
+    if (opponentType === 'multiplayer') {
+      onWsDrop(pieceType, to);
+    } else {
+      const res = applyDrop(game, pieceType, to);
+      if (res.ok) onLocalStateUpdate(res.state, game.turn);
+    }
+    setSelectedDropType(null);
+  };
+
+  const commitAbility = (req: ActiveAbilityRequest) => {
+    if (opponentType === 'multiplayer') {
+      onWsAbility(req);
+    } else {
+      const res = applyAbility(game, req);
+      if (res.ok) onLocalStateUpdate(res.state, game.turn);
+    }
+    setActiveAbility(null);
+    setSelectedSquare(null);
+  };
+
+  const handleSquareClick = (coord: SquareCoord) => {
+    if (!canInteract) return;
+
+    // 1. Active ability targeting
+    if (activeAbility) {
+      if (
+        coord.rank === activeAbility.piecePos.rank &&
+        coord.file === activeAbility.piecePos.file &&
+        !['area_blast', 'freeze', 'push_pull', 'shield', 'extra_turn', 'immortal', 'aura_buff'].includes(
+          activeAbility.ability.type,
+        )
+      ) {
+        setActiveAbility(null);
+        return;
+      }
+      commitAbility({
+        piecePos: activeAbility.piecePos,
+        abilityId: activeAbility.ability.id,
+        target: coord,
+      });
+      return;
+    }
+
+    // 2. Crazyhouse pocket drop
+    if (selectedDropType) {
+      if (legalDropSquares.some((d) => d.rank === coord.rank && d.file === coord.file)) {
+        commitDrop(selectedDropType, coord);
+      } else {
+        setSelectedDropType(null);
+      }
+      return;
+    }
+
+    const clickedPiece = game.board[coord.rank][coord.file];
+
+    // 3. Try moving selected piece
+    if (selectedSquare) {
+      const matchingMove = legalMovesForSelected.find(
+        (m) => m.to.rank === coord.rank && m.to.file === coord.file,
+      );
+      if (matchingMove) {
+        if (matchingMove.promotion) {
+          setPendingPromotion({ from: selectedSquare, to: coord, color: game.turn });
+          return;
+        }
+        commitMove(selectedSquare, coord);
+        return;
+      }
+    }
+
+    // 4. Select friendly piece (or inspect enemy custom piece!)
+    if (clickedPiece && clickedPiece.color === game.turn) {
+      setSelectedSquare(coord);
+      if (clickedPiece.customId) setInspectedSquare(coord);
+    } else {
+      setSelectedSquare(null);
+      if (clickedPiece?.customId) setInspectedSquare(coord);
+    }
+  };
+
+  const handleMoveDrop = (from: SquareCoord, to: SquareCoord) => {
+    if (!canInteract) return;
+    const moves = getLegalMoves(game, from);
+    const match = moves.find((m) => m.to.rank === to.rank && m.to.file === to.file);
+    if (!match) return;
+    if (match.promotion) {
+      setPendingPromotion({ from, to, color: game.turn });
+      return;
+    }
+    commitMove(from, to);
+  };
+
+  const handleTriggerAbilityForPiece = (piecePos: SquareCoord, ab: CustomAbility) => {
+    const instantSelf = ['shield', 'extra_turn', 'immortal', 'aura_buff'].includes(ab.type);
+    if (instantSelf) {
+      commitAbility({
+        piecePos,
+        abilityId: ab.id,
+        target: piecePos,
+      });
+    } else {
+      setSelectedSquare(piecePos);
+      setActiveAbility({ piecePos, ability: ab });
+    }
+  };
+
+  const evalPercent = useMemo(() => {
+    if (!sfEval) return 50;
+    if (sfEval.type === 'mate') return sfEval.value > 0 ? 96 : 4;
+    const clamped = Math.max(-900, Math.min(900, sfEval.value));
+    return 50 + (clamped / 900) * 44;
+  }, [sfEval]);
+
+  const evalText = useMemo(() => {
+    if (!sfEval) return '0.0';
+    if (sfEval.type === 'mate') return sfEval.value > 0 ? `M${sfEval.value}` : `-M${Math.abs(sfEval.value)}`;
+    const v = sfEval.value / 100;
+    return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+  }, [sfEval]);
+
+  const topColor: PieceColor = flipped ? 'w' : 'b';
+  const bottomColor: PieceColor = flipped ? 'b' : 'w';
+
+  const getPlayerLabel = (c: PieceColor) => {
+    if (opponentType === 'multiplayer') return players?.[c]?.name ?? (c === 'w' ? 'White' : 'Black');
+    if (opponentType === 'local') return c === 'w' ? 'White' : 'Black';
+    if (c === playerRole) return 'You';
+    return `${engineLabel} (Lv ${skillLevel})`;
+  };
+
+  const getPlayerEloLabel = (c: PieceColor): number | undefined => {
+    if (opponentType === 'multiplayer') return players?.[c]?.elo;
+    if (opponentType === 'stockfish') {
+      if (c === playerRole) return userElo;
+      return Math.round(700 + skillLevel * 125);
+    }
+    return undefined;
+  };
+
+  const copyRoomCode = () => {
+    if (!roomCode) return;
+    void navigator.clipboard.writeText(roomCode);
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1800);
+  };
+
+  // Group history into move pairs
+  const movePairs = useMemo(() => {
+    const pairs: Array<{ num: number; w?: GameState['history'][number]; b?: GameState['history'][number] }> = [];
+    for (const entry of game.history) {
+      if (entry.color === 'w' || pairs.length === 0) {
+        pairs.push({ num: pairs.length + 1, w: entry.color === 'w' ? entry : undefined, b: entry.color === 'b' ? entry : undefined });
+      } else {
+        pairs[pairs.length - 1].b = entry;
+      }
+    }
+    return pairs;
+  }, [game.history]);
+
+  const renderPlayerStrip = (color: PieceColor) => {
+    const isActiveTurn = game.status === 'active' && game.turn === color;
+    const checks = game.checksDelivered[color];
+    const pocket = game.pocket[color];
+
+    return (
+      <div className="flex flex-col gap-2">
+        <div
+          className={`flex items-center justify-between px-3.5 py-2 rounded-md border transition-colors ${
+            isActiveTurn
+              ? 'bg-[#222934] border-[#D4A04B]/60'
+              : 'bg-[#191F28] border-white/8'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-3 h-3 rounded-sm border shrink-0 ${
+                color === 'w' ? 'bg-[#F6F1E5] border-black/40' : 'bg-[#14181F] border-white/40'
+              }`}
+            />
+            <span className="text-sm font-semibold text-[#ECEAE4] truncate">
+              {getPlayerLabel(color)}
+            </span>
+            {getPlayerEloLabel(color) !== undefined && (
+              <span className="text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap">
+                {getPlayerEloLabel(color)}
+              </span>
+            )}
+            {game.mode === 'threeCheck' && (
+              <span className="text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap">
+                · {checks}/3 checks
+              </span>
+            )}
+            {opponentType === 'stockfish' && isActiveTurn && engineThinking && color !== playerRole && (
+              <span className="text-xs text-[#9AA3B2]">thinking…</span>
+            )}
+          </div>
+          {timeControl.initialSeconds > 0 && (
+            <span
+              className={`font-mono text-base font-semibold tabular-nums px-2.5 py-0.5 rounded ${
+                isActiveTurn ? 'bg-[#ECEAE4] text-[#13171D]' : 'bg-[#13171D] text-[#9AA3B2]'
+              }`}
+            >
+              {formatClock(clocks[color])}
+            </span>
+          )}
+        </div>
+
+        {/* Crazyhouse Pocket Drop Bar */}
+        {game.mode === 'crazyhouse' && pocket.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap px-2">
+            <span className="text-[11px] text-[#9AA3B2] mr-1">Pocket:</span>
+            {Array.from(new Set(pocket)).map((pt) => {
+              const count = pocket.filter((x) => x === pt).length;
+              const isSelectedDrop = selectedDropType === pt && game.turn === color;
+              return (
+                <button
+                  key={pt}
+                  type="button"
+                  disabled={!canInteract || game.turn !== color}
+                  onClick={() => setSelectedDropType(isSelectedDrop ? null : pt)}
+                  className={`flex items-center gap-1 px-1.5 py-1 rounded border cursor-pointer disabled:opacity-50 ${
+                    isSelectedDrop
+                      ? 'border-[#D4A04B] bg-[#D4A04B]/20'
+                      : 'border-white/10 bg-[#1B212A] hover:border-white/30'
+                  }`}
+                >
+                  <StandardPieceSvg type={pt} color={color} className="w-5 h-5" />
+                  <span className="text-[11px] font-mono tabular-nums text-[#ECEAE4]">×{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-5 space-y-4">
+      {/* Top Match Meta Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+        <div className="flex items-center gap-4 min-w-0">
+          <button
+            type="button"
+            onClick={onExit}
+            className="text-xs font-medium text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Lobby
+          </button>
+          <span className="text-white/15">|</span>
+          <div className="text-sm font-semibold text-[#ECEAE4] truncate">
+            {modeMeta?.name ?? game.mode}
+            {game.chess960Index !== undefined && (
+              <span className="ml-2 text-xs font-mono text-[#9AA3B2]">#{game.chess960Index}</span>
+            )}
+          </div>
+          <span className="hidden sm:inline text-xs text-[#9AA3B2] whitespace-nowrap">
+            {timeControl.label}
+          </span>
+          {game.extraTurns > 0 && (
+            <span className="text-xs font-medium text-[#D4A04B] whitespace-nowrap">
+              · Extra turn ready ({game.extraTurns})
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {roomCode && (
+            <button
+              type="button"
+              onClick={copyRoomCode}
+              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              Room {roomCode}
+            </button>
+          )}
+          <select
+            aria-label="Board theme"
+            value={theme}
+            onChange={(e) => onChangeTheme(e.target.value as BoardTheme)}
+            className="px-2.5 py-1.5 text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+          >
+            {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
+              <option key={t} value={t}>
+                {BOARD_THEMES[t].label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => setFlipped((f) => !f)}
+            className="p-1.5 bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            title="Flip board"
+          >
+            <RotateCw className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !muted;
+              soundEngine.muted = next;
+              setMuted(next);
+            }}
+            className="p-1.5 bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            title={muted ? 'Unmute audio' : 'Mute audio'}
+          >
+            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Arena Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left/Center: Eval Bar + Board */}
+        <div className="lg:col-span-8 flex flex-col gap-3">
+          {renderPlayerStrip(topColor)}
+
+          <div className="flex items-stretch gap-2.5">
+            {/* Live Stockfish / Engine Eval Bar */}
+            {opponentType === 'stockfish' && (
+              <div className="hidden sm:flex flex-col w-6 rounded overflow-hidden border border-white/12 bg-[#1A1F27] relative shrink-0">
+                <div
+                  className="bg-[#1A1F27] transition-[height] duration-300"
+                  style={{ height: `${100 - evalPercent}%` }}
+                />
+                <div
+                  className="bg-[#EFEAD9] transition-[height] duration-300"
+                  style={{ height: `${evalPercent}%` }}
+                />
+                <span className="absolute inset-x-0 bottom-1 text-center font-mono text-[9px] font-bold text-[#13171D] leading-none">
+                  {evalText}
+                </span>
+              </div>
+            )}
+
+            <div className="flex-1 max-w-[660px] mx-auto w-full">
+              <ChessBoard
+                game={game}
+                flipped={flipped}
+                theme={theme}
+                canInteract={canInteract}
+                selectedSquare={selectedSquare}
+                legalMovesForSelected={legalMovesForSelected}
+                activeAbility={activeAbility}
+                selectedDropType={selectedDropType}
+                legalDropSquares={legalDropSquares}
+                activeEffects={activeEffects}
+                onSquareClick={handleSquareClick}
+                onMoveDrop={handleMoveDrop}
+                onPromotionSelect={(pt) => {
+                  if (pendingPromotion) commitMove(pendingPromotion.from, pendingPromotion.to, pt);
+                }}
+                pendingPromotion={pendingPromotion}
+                onPromotionCancel={() => setPendingPromotion(null)}
+              />
+            </div>
+          </div>
+
+          {renderPlayerStrip(bottomColor)}
+
+          {/* Active Ability Targeting Banner */}
+          {activeAbility && (
+            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md bg-[#2A1F18] border border-[#D4A04B]/60 text-xs text-[#ECEAE4]">
+              <span>
+                Targeting <strong className="text-[#D4A04B]">{activeAbility.ability.name}</strong> — hover the board to preview the affected zone and click a highlighted square to fire.
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveAbility(null)}
+                className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer whitespace-nowrap"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right Side Panel: Custom Abilities + Outcome + Move Log + Actions + Chat */}
+        <div className="lg:col-span-4 space-y-4">
+          {/* Waiting for multiplayer opponent banner */}
+          {game.status === 'waiting' && roomCode && (
+            <div className="bg-[#1B212A] border border-[#D4A04B]/50 rounded-lg p-5 space-y-3">
+              <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">Waiting for opponent</h2>
+              <p className="text-xs text-[#9AA3B2] leading-relaxed">
+                Share this room code with another player so they can join your {modeMeta?.name} match.
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="flex-1 text-center font-mono text-xl font-bold tracking-widest py-2 rounded bg-[#13171D] border border-white/12 text-[#D4A04B]">
+                  {roomCode}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyRoomCode}
+                  className="px-4 py-2.5 text-xs font-semibold rounded bg-[#D4A04B] text-[#13171D] cursor-pointer whitespace-nowrap"
+                >
+                  {copiedCode ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Match Over Banner */}
+          {game.status !== 'active' && game.status !== 'waiting' && (
+            <div className="bg-[#1B212A] border border-[#D4A04B]/50 rounded-lg p-5 space-y-3">
+              <p className="text-xs font-medium text-[#D4A04B]">Game Over</p>
+              <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+                {game.winner === 'draw'
+                  ? 'Match Drawn'
+                  : game.winner === 'w'
+                  ? 'White Wins'
+                  : 'Black Wins'}
+              </h2>
+              {game.endReason && <p className="text-xs text-[#CFD5DF]">{game.endReason}</p>}
+              {lastEloChange && (
+                <div className="pt-1 flex items-center justify-between text-xs font-mono tabular-nums border-t border-white/10">
+                  <span className="text-[#9AA3B2] font-sans">Rating update</span>
+                  <span
+                    className={
+                      lastEloChange.eloDelta > 0
+                        ? 'text-emerald-400 font-semibold'
+                        : lastEloChange.eloDelta < 0
+                        ? 'text-red-400 font-semibold'
+                        : 'text-[#ECEAE4] font-semibold'
+                    }
+                  >
+                    {lastEloChange.eloBefore} → {lastEloChange.eloAfter} (
+                    {lastEloChange.eloDelta > 0 ? `+${lastEloChange.eloDelta}` : lastEloChange.eloDelta})
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={opponentType === 'multiplayer' ? onWsRematch : onLocalRematch}
+                  className="flex-1 py-2.5 px-4 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold cursor-pointer"
+                >
+                  Play Again
+                </button>
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="py-2.5 px-4 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer"
+                >
+                  Lobby
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Draw Offer Banner */}
+          {drawOfferBy && opponentType === 'multiplayer' && drawOfferBy !== playerRole && (
+            <div className="bg-[#1B212A] border border-sky-400/40 rounded-lg p-4 flex items-center justify-between gap-3">
+              <span className="text-xs text-[#ECEAE4]">Opponent offered a draw.</span>
+              <button
+                type="button"
+                onClick={onWsDrawAccept}
+                className="px-3 py-1.5 rounded bg-sky-500 text-[#0B1016] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Accept Draw
+              </button>
+            </div>
+          )}
+
+          {/* Right-Side Custom Piece Inspector (passives, movement grid, cooldowns, active abilities) */}
+          <CustomPieceInspector
+            game={game}
+            selectedSquare={selectedSquare}
+            inspectedSquare={inspectedSquare}
+            canInteract={canInteract}
+            activeAbility={activeAbility}
+            onSelectInspected={(coord) => {
+              setInspectedSquare(coord);
+              if (coord) {
+                const p = game.board[coord.rank]?.[coord.file];
+                if (p && p.color === game.turn) setSelectedSquare(coord);
+              } else {
+                setSelectedSquare((prev) =>
+                  prev && game.board[prev.rank]?.[prev.file]?.customId ? null : prev,
+                );
+              }
+            }}
+            onActivateAbility={handleTriggerAbilityForPiece}
+          />
+
+          {/* Move History */}
+          <div className="bg-[#1B212A] border border-white/10 rounded-lg overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-[#ECEAE4]">Move list</h3>
+              <span className="text-[11px] font-mono text-[#9AA3B2] tabular-nums">
+                {game.history.length} plies
+              </span>
+            </div>
+            <div ref={moveLogRef} className="h-[220px] overflow-y-auto p-2 font-mono text-xs tabular-nums">
+              {movePairs.length === 0 ? (
+                <p className="text-center text-[#667085] py-12 font-sans text-xs">
+                  Make your first move to begin.
+                </p>
+              ) : (
+                movePairs.map((pair) => (
+                  <div
+                    key={pair.num}
+                    className="grid grid-cols-12 items-center px-2 py-1 rounded hover:bg-white/5 gap-1"
+                  >
+                    <span className="col-span-2 text-[#667085]">{pair.num}.</span>
+                    <span className="col-span-5 text-[#ECEAE4] truncate" title={pair.w?.specialTag}>
+                      {pair.w?.notation ?? ''}
+                    </span>
+                    <span className="col-span-5 text-[#CFD5DF] truncate" title={pair.b?.specialTag}>
+                      {pair.b?.notation ?? ''}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Action buttons */}
+            {game.status === 'active' && playerRole !== 'spectator' && (
+              <div className="px-3 py-2.5 border-t border-white/10 flex items-center gap-2">
+                {opponentType === 'multiplayer' && (
+                  <button
+                    type="button"
+                    onClick={onWsDrawOffer}
+                    className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-white/10 border border-white/10 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Handshake className="w-3.5 h-3.5" />
+                    Offer Draw
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={opponentType === 'multiplayer' ? onWsResign : onLocalResign}
+                  className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  Resign
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Live Chat (multiplayer) */}
+          {opponentType === 'multiplayer' && (
+            <div className="bg-[#1B212A] border border-white/10 rounded-lg overflow-hidden">
+              <div className="px-4 py-2 border-b border-white/10 text-xs font-semibold text-[#ECEAE4]">
+                Match chat
+              </div>
+              <div className="h-[120px] overflow-y-auto p-3 space-y-1.5 text-xs">
+                {chat.length === 0 ? (
+                  <p className="text-[#667085] text-center py-6">No messages yet.</p>
+                ) : (
+                  chat.map((c) => (
+                    <div key={c.id} className="leading-snug">
+                      <span className="font-semibold text-[#D4A04B] mr-1.5">{c.sender}:</span>
+                      <span className="text-[#CFD5DF]">{c.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!chatInput.trim()) return;
+                  onWsChat(chatInput.trim());
+                  setChatInput('');
+                }}
+                className="p-2 border-t border-white/10 flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Say something…"
+                  maxLength={200}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#13171D] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                />
+                <button
+                  type="submit"
+                  className="px-2.5 py-1.5 bg-[#252E3B] hover:bg-[#313D4E] rounded text-[#ECEAE4] cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

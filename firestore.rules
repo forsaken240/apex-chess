@@ -1,0 +1,250 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidElo(val) {
+      return val is number && val >= 100 && val <= 4000;
+    }
+
+    function isValidUserProfileCreate(userId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'uid', 'displayName', 'elo', 'eloStandard', 'eloCustom',
+          'wins', 'losses', 'draws', 'gamesPlayed', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'elo', 'eloStandard', 'eloCustom',
+          'wins', 'losses', 'draws', 'gamesPlayed', 'createdAt', 'updatedAt'
+        ])
+        && d.uid == userId
+        && isStr(d.displayName, 1, 40)
+        && isOptStr(d, 'photoURL', 500)
+        && d.elo == 1200
+        && d.eloStandard == 1200
+        && d.eloCustom == 1200
+        && d.wins == 0
+        && d.losses == 0
+        && d.draws == 0
+        && d.gamesPlayed == 0
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidUserProfileEdit() {
+      let d = incoming();
+      let e = existing();
+      return d.diff(e).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+        && isStr(d.displayName, 1, 40)
+        && isOptStr(d, 'photoURL', 500)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidUserProfileMatchUpdate() {
+      let d = incoming();
+      let e = existing();
+      return d.diff(e).affectedKeys().hasOnly([
+          'elo', 'eloStandard', 'eloCustom',
+          'wins', 'losses', 'draws', 'gamesPlayed', 'updatedAt'
+        ])
+        && isValidElo(d.elo)
+        && isValidElo(d.eloStandard)
+        && isValidElo(d.eloCustom)
+        && math.abs(d.elo - e.elo) <= 64
+        && math.abs(d.eloStandard - e.eloStandard) <= 64
+        && math.abs(d.eloCustom - e.eloCustom) <= 64
+        && d.gamesPlayed is number
+        && d.gamesPlayed == e.gamesPlayed + 1
+        && d.wins is number && d.wins >= e.wins && d.wins <= e.wins + 1
+        && d.losses is number && d.losses >= e.losses && d.losses <= e.losses + 1
+        && d.draws is number && d.draws >= e.draws && d.draws <= e.draws + 1
+        && (d.wins + d.losses + d.draws) == d.gamesPlayed
+        && d.updatedAt == request.time;
+    }
+
+    function isValidPrivateAccount(userId) {
+      let d = incoming();
+      return d.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'updatedAt'])
+        && d.uid == userId
+        && isStr(d.email, 3, 200)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCustomPieceFields(d) {
+      return isStr(d.name, 1, 50)
+        && isStr(d.symbol, 1, 3)
+        && isStr(d.imageUrl, 0, 180000)
+        && isStr(d.summary, 0, 600)
+        && d.materialValue is number && d.materialValue >= 1 && d.materialValue <= 1000
+        && d.movement is map
+        && d.abilities is list && d.abilities.size() <= 100
+        && (!('promptHistory' in d) || (d.promptHistory is list && d.promptHistory.size() <= 50));
+    }
+
+    function isValidCustomPieceCreate(userId, pieceId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'ownerId', 'name', 'symbol', 'imageUrl', 'summary',
+          'materialValue', 'movement', 'abilities', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'ownerId', 'name', 'symbol', 'imageUrl', 'summary',
+          'materialValue', 'movement', 'abilities', 'promptHistory', 'createdAt', 'updatedAt'
+        ])
+        && d.id == pieceId
+        && d.ownerId == userId
+        && isValidCustomPieceFields(d)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCustomPieceUpdate() {
+      let d = incoming();
+      let e = existing();
+      return d.diff(e).affectedKeys().hasOnly([
+          'name', 'symbol', 'imageUrl', 'summary',
+          'materialValue', 'movement', 'abilities', 'promptHistory', 'updatedAt'
+        ])
+        && d.id == e.id
+        && d.ownerId == e.ownerId
+        && d.createdAt == e.createdAt
+        && isValidCustomPieceFields(d)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidSavedPositionCreate(userId, positionId) {
+      let d = incoming();
+      return d.keys().hasAll(['id', 'ownerId', 'name', 'fen', 'createdAt'])
+        && d.keys().hasOnly(['id', 'ownerId', 'name', 'fen', 'createdAt'])
+        && d.id == positionId
+        && d.ownerId == userId
+        && isStr(d.name, 1, 60)
+        && isStr(d.fen, 1, 600)
+        && d.createdAt == request.time;
+    }
+
+    function isValidMatchCreate(userId, matchId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'ownerId', 'mode', 'opponentName', 'opponentType',
+          'result', 'eloBefore', 'eloAfter', 'eloDelta', 'plies', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'ownerId', 'mode', 'opponentName', 'opponentType',
+          'result', 'eloBefore', 'eloAfter', 'eloDelta', 'endReason', 'plies', 'createdAt'
+        ])
+        && d.id == matchId
+        && d.ownerId == userId
+        && isStr(d.mode, 1, 32)
+        && isStr(d.opponentName, 1, 60)
+        && d.opponentType in ['stockfish', 'multiplayer', 'local']
+        && d.result in ['win', 'loss', 'draw']
+        && isValidElo(d.eloBefore)
+        && isValidElo(d.eloAfter)
+        && d.eloDelta is number && math.abs(d.eloDelta) <= 64
+        && (d.eloAfter - d.eloBefore) == d.eloDelta
+        && isOptStr(d, 'endReason', 160)
+        && d.plies is number && d.plies >= 0 && d.plies <= 2000
+        && d.createdAt == request.time;
+    }
+
+    // Public player profile & Elo leaderboard (strictly NO email/PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50;
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfileCreate(userId);
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId)
+        && (isValidUserProfileEdit() || isValidUserProfileMatchUpdate());
+      allow delete: if false;
+
+      // Private PII subcollection (email) — strictly owner only
+      match /private/{docId} {
+        allow get: if isOwner(userId) && docId == 'account';
+        allow list: if false;
+        allow create, update: if isVerified() && isOwner(userId) && docId == 'account'
+          && isValidPrivateAccount(userId);
+        allow delete: if isOwner(userId) && docId == 'account';
+      }
+
+      // Owner-scoped custom chess pieces
+      match /customPieces/{pieceId} {
+        allow get: if isOwner(userId) && isValidId(pieceId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 100;
+        allow create: if isVerified() && isOwner(userId) && isValidId(pieceId)
+          && isValidCustomPieceCreate(userId, pieceId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(pieceId)
+          && isValidCustomPieceUpdate();
+        allow delete: if isVerified() && isOwner(userId) && isValidId(pieceId);
+      }
+
+      // Owner-scoped saved FEN positions
+      match /savedPositions/{positionId} {
+        allow get: if isOwner(userId) && isValidId(positionId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 100;
+        allow create: if isVerified() && isOwner(userId) && isValidId(positionId)
+          && isValidSavedPositionCreate(userId, positionId);
+        allow update: if false;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(positionId);
+      }
+
+      // Owner-scoped append-only match history & Elo deltas
+      match /matches/{matchId} {
+        allow get: if isOwner(userId) && isValidId(matchId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 50;
+        allow create: if isVerified() && isOwner(userId) && isValidId(matchId)
+          && isValidMatchCreate(userId, matchId);
+        allow update, delete: if false;
+      }
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public chess player profile and Elo ratings (strictly no PII such as email).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "elo": { "type": "number", "description": "Overall Elo rating (100-4000, starts at 1200)." },
+        "eloStandard": { "type": "number", "description": "Standard & classic variant Elo rating (100-4000)." },
+        "eloCustom": { "type": "number", "description": "Custom Mode Elo rating (100-4000)." },
+        "wins": { "type": "number" },
+        "losses": { "type": "number" },
+        "draws": { "type": "number" },
+        "gamesPlayed": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "elo", "eloStandard", "eloCustom", "wins", "losses", "draws", "gamesPlayed", "createdAt", "updatedAt"]
+    },
+    "UserPrivateAccount": {
+      "title": "UserPrivateAccount",
+      "description": "Private PII document strictly accessible only to the owning user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "CustomPieceRecord": {
+      "title": "CustomPieceRecord",
+      "description": "Cloud-saved custom chess piece created in the AI Piece Forge.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "materialValue": { "type": "number" },
+        "movement": { "type": "object" },
+        "abilities": { "type": "array" },
+        "promptHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "symbol", "imageUrl", "summary", "materialValue", "movement", "abilities", "createdAt", "updatedAt"]
+    },
+    "SavedPositionRecord": {
+      "title": "SavedPositionRecord",
+      "description": "Cloud-saved Board Editor position in standard or Custom FEN format.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fen": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "fen", "createdAt"]
+    },
+    "MatchHistoryRecord": {
+      "title": "MatchHistoryRecord",
+      "description": "Append-only record of a completed match and Elo rating adjustment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": { "type": "string", "maxLength": 32 },
+        "opponentName": { "type": "string", "maxLength": 60 },
+        "opponentType": { "type": "string", "enum": ["stockfish", "multiplayer", "local"] },
+        "result": { "type": "string", "enum": ["win", "loss", "draw"] },
+        "eloBefore": { "type": "number" },
+        "eloAfter": { "type": "number" },
+        "eloDelta": { "type": "number" },
+        "endReason": { "type": "string", "maxLength": 160 },
+        "plies": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "mode", "opponentName", "opponentType", "result", "eloBefore", "eloAfter", "eloDelta", "plies", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Public player profile and Elo leaderboard records."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "UserPrivateAccount" },
+      "description": "Private PII document strictly owned by userId."
+    },
+    "/users/{userId}/customPieces/{pieceId}": {
+      "schema": { "$ref": "CustomPieceRecord" },
+      "description": "Owner-scoped cloud library of AI-forged custom chess pieces."
+    },
+    "/users/{userId}/savedPositions/{positionId}": {
+      "schema": { "$ref": "SavedPositionRecord" },
+      "description": "Owner-scoped cloud library of FEN / Custom FEN positions."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "MatchHistoryRecord" },
+      "description": "Owner-scoped append-only match history and Elo deltas."
+    }
+  }
+}

@@ -1,0 +1,977 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { createInitialGameState, enemyOf, parseCustomFEN } from './shared/chessEngine';
+import {
+  DEFAULT_BOT_LOADOUT,
+  DEFAULT_CUSTOM_LOADOUT,
+  mirrorSquareForBlack,
+  STARTER_CUSTOM_PIECES,
+} from './shared/starterPieces';
+import {
+  TIME_CONTROLS,
+  type ActiveAbilityRequest,
+  type BoardTheme,
+  type ChessMode,
+  type CustomPieceDef,
+  type CustomSlotAssignment,
+  type GameState,
+  type OpponentType,
+  type PieceColor,
+  type RoomSnapshot,
+  type RoomSummary,
+  type SquareCoord,
+  type StandardPieceType,
+  type TimeControl,
+} from './shared/types';
+import {
+  auth,
+  googleProvider,
+  parseFirestoreErrorMessage,
+  testConnection,
+} from './lib/firebase';
+import { approxStockfishElo, DEFAULT_ELO } from './lib/elo';
+import {
+  deleteCustomPieceFromCloud,
+  deletePositionFromCloud,
+  ensureUserProfile,
+  loadLeaderboard,
+  loadMatchHistory,
+  loadSavedPositionsFromCloud,
+  loadUserCustomPieces,
+  recordMatchAndUpdateElo,
+  saveCustomPieceToCloud,
+  savePositionToCloud,
+  updateUserDisplayName,
+  type MatchHistoryRecord,
+  type SavedPosition,
+  type UserProfile,
+} from './lib/cloudStore';
+import { AccountView } from './components/AccountView';
+import { BoardEditor } from './components/BoardEditor';
+import type { BotArmyPreset } from './components/CustomLoadoutEditor';
+import { GameView } from './components/GameView';
+import { LobbyView } from './components/LobbyView';
+import { PieceForge } from './components/PieceForge';
+
+const STORAGE_PIECES_KEY = 'apex_chess_custom_pieces_v1';
+const STORAGE_LOADOUT_KEY = 'apex_chess_loadout_v1';
+const STORAGE_NAME_KEY = 'apex_chess_player_name_v1';
+const STORAGE_ID_KEY = 'apex_chess_player_id_v1';
+const STORAGE_THEME_KEY = 'apex_chess_theme_v1';
+
+const STORAGE_POSITIONS_KEY = 'apex_chess_saved_positions_v1';
+
+type View = 'lobby' | 'game' | 'forge' | 'editor' | 'account';
+
+function getOrCreatePlayerId(): string {
+  try {
+    const existing = localStorage.getItem(STORAGE_ID_KEY);
+    if (existing) return existing;
+    const id = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    localStorage.setItem(STORAGE_ID_KEY, id);
+    return id;
+  } catch {
+    return `p-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function loadSavedCustomPieces(): CustomPieceDef[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PIECES_KEY);
+    if (!raw) return STARTER_CUSTOM_PIECES;
+    const userCreated = JSON.parse(raw) as CustomPieceDef[];
+    const userMap = new Map<string, CustomPieceDef>();
+    if (Array.isArray(userCreated)) {
+      for (const p of userCreated) {
+        if (p?.id && p?.name && Array.isArray(p?.abilities)) {
+          userMap.set(p.id, p);
+        }
+      }
+    }
+    const merged: CustomPieceDef[] = STARTER_CUSTOM_PIECES.map((sp) => userMap.get(sp.id) ?? sp);
+    for (const [id, p] of userMap.entries()) {
+      if (!STARTER_CUSTOM_PIECES.some((sp) => sp.id === id)) {
+        merged.push(p);
+      }
+    }
+    return merged;
+  } catch {
+    return STARTER_CUSTOM_PIECES;
+  }
+}
+
+function loadSavedLoadout(): CustomSlotAssignment[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_LOADOUT_KEY);
+    if (!raw) return DEFAULT_CUSTOM_LOADOUT;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : DEFAULT_CUSTOM_LOADOUT;
+  } catch {
+    return DEFAULT_CUSTOM_LOADOUT;
+  }
+}
+
+export default function App() {
+  const [view, setView] = useState<View>('lobby');
+  const [selectedMode, setSelectedMode] = useState<ChessMode>('standard');
+  const [timeControl, setTimeControl] = useState<TimeControl>(TIME_CONTROLS[2]); // Rapid 5+3
+  const [skillLevel, setSkillLevel] = useState<number>(10);
+  const [sideChoice, setSideChoice] = useState<PieceColor | 'random'>('w');
+  const [botPreset, setBotPreset] = useState<BotArmyPreset>('mirror');
+
+  const [customPieces, setCustomPieces] = useState<CustomPieceDef[]>(loadSavedCustomPieces);
+  const [loadout, setLoadout] = useState<CustomSlotAssignment[]>(loadSavedLoadout);
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_NAME_KEY) || 'Guest';
+    } catch {
+      return 'Guest';
+    }
+  });
+  const [theme, setTheme] = useState<BoardTheme>(() => {
+    try {
+      return (localStorage.getItem(STORAGE_THEME_KEY) as BoardTheme) || 'walnut';
+    } catch {
+      return 'walnut';
+    }
+  });
+
+  // Local / Stockfish match state
+  const [opponentType, setOpponentType] = useState<OpponentType>('stockfish');
+  const [playerRole, setPlayerRole] = useState<PieceColor | 'spectator' | 'both'>('w');
+  const [localGame, setLocalGame] = useState<GameState | null>(null);
+  const [localClocks, setLocalClocks] = useState<{ w: number; b: number }>({ w: 300, b: 300 });
+  const [activeCustomFen, setActiveCustomFen] = useState<string | null>(null);
+
+  // WebSocket multiplayer state
+  const wsRef = useRef<WebSocket | null>(null);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [openRooms, setOpenRooms] = useState<RoomSummary[]>([]);
+  const [roomSnapshot, setRoomSnapshot] = useState<RoomSnapshot | null>(null);
+  const [toastError, setToastError] = useState<string | null>(null);
+  const playerIdRef = useRef<string>(getOrCreatePlayerId());
+
+  // Auth & Cloud account state
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isLoadingAccountData, setIsLoadingAccountData] = useState(false);
+  const [cloudPositions, setCloudPositions] = useState<SavedPosition[]>([]);
+  const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>([]);
+  const [leaderboard, setLeaderboard] = useState<UserProfile[]>([]);
+  const [lastEloChange, setLastEloChange] = useState<{
+    eloBefore: number;
+    eloAfter: number;
+    eloDelta: number;
+  } | null>(null);
+  const matchSessionIdRef = useRef<string>(`s-${Date.now().toString(36)}`);
+  const recordedMatchKeyRef = useRef<string | null>(null);
+
+  const showError = useCallback((msg: string) => {
+    setToastError(msg);
+    window.setTimeout(() => {
+      setToastError((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  }, []);
+
+  // Verify Firestore connection once on boot
+  useEffect(() => {
+    void testConnection();
+  }, []);
+
+  // Subscribe to Google Auth state and sync profile, custom pieces, positions, matches, and leaderboard
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setUser(fbUser);
+      setAuthReady(true);
+
+      if (!fbUser) {
+        setProfile(null);
+        setCloudPositions([]);
+        setMatchHistory([]);
+        setLeaderboard([]);
+        return;
+      }
+
+      void (async () => {
+        setIsLoadingAccountData(true);
+        setAuthError(null);
+        try {
+          const prof = await ensureUserProfile(fbUser);
+          setProfile(prof);
+          setPlayerName(prof.displayName);
+
+          // Load cloud custom pieces and merge/upload any local custom pieces
+          const cloudPieces = await loadUserCustomPieces(fbUser.uid);
+          const cloudIds = new Set(cloudPieces.map((p) => p.id));
+          const localUserPieces = loadSavedCustomPieces().filter((p) => !p.isStarter);
+          const missingLocal = localUserPieces.filter((p) => !cloudIds.has(p.id));
+          for (const localPiece of missingLocal) {
+            await saveCustomPieceToCloud(fbUser.uid, localPiece);
+          }
+          const combinedCloudMap = new Map<string, CustomPieceDef>();
+          for (const p of [...cloudPieces, ...missingLocal]) combinedCloudMap.set(p.id, p);
+          const mergedPieces: CustomPieceDef[] = STARTER_CUSTOM_PIECES.map(
+            (sp) => combinedCloudMap.get(sp.id) ?? sp,
+          );
+          for (const [id, p] of combinedCloudMap.entries()) {
+            if (!STARTER_CUSTOM_PIECES.some((sp) => sp.id === id)) mergedPieces.push(p);
+          }
+          setCustomPieces(mergedPieces);
+
+          // Load cloud saved FEN positions and migrate local-only positions
+          const remotePos = await loadSavedPositionsFromCloud(fbUser.uid);
+          const remotePosIds = new Set(remotePos.map((p) => p.id));
+          let localPos: SavedPosition[] = [];
+          try {
+            const raw = localStorage.getItem(STORAGE_POSITIONS_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) localPos = parsed as SavedPosition[];
+            }
+          } catch {
+            // ignore
+          }
+          const missingPos = localPos.filter((p) => p?.id && !remotePosIds.has(p.id));
+          for (const lp of missingPos) {
+            await savePositionToCloud(fbUser.uid, lp);
+          }
+          setCloudPositions([...missingPos, ...remotePos].sort((a, b) => b.createdAt - a.createdAt));
+
+          // Load match history & global leaderboard
+          const [hist, board] = await Promise.all([
+            loadMatchHistory(fbUser.uid),
+            loadLeaderboard(),
+          ]);
+          setMatchHistory(hist);
+          setLeaderboard(board);
+        } catch (err) {
+          const msg = parseFirestoreErrorMessage(err);
+          setAuthError(msg);
+          showError(msg);
+        } finally {
+          setIsLoadingAccountData(false);
+        }
+      })();
+    });
+
+    return () => unsub();
+  }, [showError]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      setAuthError(msg);
+      showError(msg);
+    }
+  }, [showError]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setLastEloChange(null);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'Sign-out failed.');
+    }
+  }, [showError]);
+
+  const handleUpdateProfileName = useCallback(
+    async (nextName: string) => {
+      if (!user || !profile) return;
+      try {
+        await updateUserDisplayName(user.uid, nextName, profile.photoURL);
+        const clean = nextName.trim().slice(0, 40) || profile.displayName;
+        setProfile((prev) => (prev ? { ...prev, displayName: clean } : prev));
+        setPlayerName(clean);
+        const board = await loadLeaderboard();
+        setLeaderboard(board);
+      } catch (err) {
+        showError(parseFirestoreErrorMessage(err));
+      }
+    },
+    [user, profile, showError],
+  );
+
+  const handleRefreshLeaderboard = useCallback(async () => {
+    if (!user) return;
+    try {
+      const board = await loadLeaderboard();
+      setLeaderboard(board);
+    } catch (err) {
+      showError(parseFirestoreErrorMessage(err));
+    }
+  }, [user, showError]);
+
+  // Persist user data
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_PIECES_KEY, JSON.stringify(customPieces));
+    } catch {
+      // ignore storage quota
+    }
+  }, [customPieces]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_LOADOUT_KEY, JSON.stringify(loadout));
+    } catch {
+      // ignore
+    }
+  }, [loadout]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_NAME_KEY, playerName);
+    } catch {
+      // ignore
+    }
+  }, [playerName]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, theme);
+    } catch {
+      // ignore
+    }
+  }, [theme]);
+
+  // Connect WebSocket with automatic reconnect
+  useEffect(() => {
+    let closed = false;
+    let reconnectTimer: number | null = null;
+
+    const connect = () => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setWsConnected(true);
+        ws.send(JSON.stringify({ type: 'lobby:list' }));
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'lobby:list') {
+            setOpenRooms(Array.isArray(msg.rooms) ? msg.rooms : []);
+          } else if (msg.type === 'room:state') {
+            setRoomSnapshot(msg.snapshot as RoomSnapshot);
+            setPlayerRole((msg.role as PieceColor | 'spectator') ?? 'spectator');
+            setOpponentType('multiplayer');
+            setView('game');
+          } else if (msg.type === 'room:clock') {
+            setRoomSnapshot((prev) => (prev ? { ...prev, clocks: msg.clocks } : prev));
+          } else if (msg.type === 'room:error') {
+            showError(String(msg.message || 'Multiplayer error.'));
+          }
+        } catch {
+          // ignore bad frames
+        }
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!closed) {
+          reconnectTimer = window.setTimeout(connect, 2500);
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      wsRef.current?.close();
+    };
+  }, [showError]);
+
+  const sendWs = useCallback((payload: unknown) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify(payload));
+      return true;
+    }
+    showError('Not connected to multiplayer server yet. Please retry.');
+    return false;
+  }, [showError]);
+
+  // Local clock countdown for Stockfish & Pass-and-Play
+  useEffect(() => {
+    if (view !== 'game' || opponentType === 'multiplayer') return;
+    if (!localGame || localGame.status !== 'active' || timeControl.initialSeconds <= 0) return;
+
+    const timer = window.setInterval(() => {
+      setLocalClocks((prev) => {
+        const active = localGame.turn;
+        const nextVal = Math.max(0, prev[active] - 1);
+        if (nextVal <= 0) {
+          setLocalGame((g) =>
+            g && g.status === 'active'
+              ? {
+                  ...g,
+                  status: 'victory',
+                  winner: enemyOf(active),
+                  endReason: `${active === 'w' ? 'White' : 'Black'} ran out of time.`,
+                }
+              : g,
+          );
+        }
+        return { ...prev, [active]: nextVal };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [view, opponentType, localGame?.status, localGame?.turn, timeControl.initialSeconds]);
+
+  const buildRegistryMap = useCallback(() => {
+    const map: Record<string, CustomPieceDef> = {};
+    for (const cp of customPieces) map[cp.id] = cp;
+    return map;
+  }, [customPieces]);
+
+  const buildBotLoadout = useCallback(
+    (humanColor: PieceColor, humanLoadout: CustomSlotAssignment[]): CustomSlotAssignment[] => {
+      const targetSquares = ['a1', 'b1', 'c1', 'd1', 'f1', 'g1', 'h1'];
+      const mapSq = (sq: string) => (humanColor === 'w' ? mirrorSquareForBlack(sq) : sq);
+
+      if (botPreset === 'standard') return [];
+      if (botPreset === 'mirror') {
+        return humanLoadout.map((s) => ({ square: mapSq(s.square), customId: s.customId }));
+      }
+      if (botPreset === 'starters') {
+        return DEFAULT_BOT_LOADOUT.map((s) => ({
+          square: humanColor === 'w' ? s.square : mirrorSquareForBlack(s.square),
+          customId: s.customId,
+        }));
+      }
+      // Random chaos
+      return targetSquares.slice(0, 3).map((sq) => ({
+        square: mapSq(sq),
+        customId: customPieces[Math.floor(Math.random() * customPieces.length)].id,
+      }));
+    },
+    [botPreset, customPieces],
+  );
+
+  const launchLocalMatch = useCallback(
+    (mode: ChessMode, opp: 'stockfish' | 'local', overrideLoadout?: CustomSlotAssignment[]) => {
+      const chosenSide: PieceColor =
+        opp === 'local'
+          ? 'w'
+          : sideChoice === 'random'
+          ? Math.random() < 0.5
+            ? 'w'
+            : 'b'
+          : sideChoice;
+
+      const activeLoadout = overrideLoadout ?? loadout;
+      const registry = buildRegistryMap();
+      const humanSlots =
+        chosenSide === 'w'
+          ? activeLoadout
+          : activeLoadout.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }));
+      const aiSlots = opp === 'local'
+        ? activeLoadout.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }))
+        : buildBotLoadout(chosenSide, activeLoadout);
+
+      const whiteLoadout = chosenSide === 'w' ? humanSlots : aiSlots;
+      const blackLoadout = chosenSide === 'w' ? aiSlots : humanSlots;
+
+      const state = createInitialGameState(mode, {
+        customPieces: registry,
+        whiteLoadout,
+        blackLoadout,
+      });
+
+      matchSessionIdRef.current = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      recordedMatchKeyRef.current = null;
+      setLastEloChange(null);
+      setOpponentType(opp);
+      setPlayerRole(opp === 'local' ? 'both' : chosenSide);
+      setLocalGame(state);
+      setActiveCustomFen(null);
+      setLocalClocks({ w: timeControl.initialSeconds, b: timeControl.initialSeconds });
+      setRoomSnapshot(null);
+      setView('game');
+    },
+    [sideChoice, loadout, buildRegistryMap, buildBotLoadout, timeControl.initialSeconds],
+  );
+
+  const launchFromFen = useCallback(
+    (fen: string, opp: 'stockfish' | 'local', playerColor: PieceColor) => {
+      const registry = buildRegistryMap();
+      const parsed = parseCustomFEN(fen, selectedMode === 'custom' ? 'custom' : 'standard', registry);
+      if (!parsed.ok) {
+        showError(parsed.error);
+        return;
+      }
+      matchSessionIdRef.current = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      recordedMatchKeyRef.current = null;
+      setLastEloChange(null);
+      setOpponentType(opp);
+      setPlayerRole(opp === 'local' ? 'both' : playerColor);
+      setLocalGame(parsed.state);
+      setActiveCustomFen(fen);
+      setLocalClocks({ w: timeControl.initialSeconds, b: timeControl.initialSeconds });
+      setRoomSnapshot(null);
+      setView('game');
+    },
+    [buildRegistryMap, selectedMode, showError, timeControl.initialSeconds],
+  );
+
+  const handleHostFromFen = useCallback(
+    (fen: string) => {
+      const registry = buildRegistryMap();
+      const parsed = parseCustomFEN(fen, 'custom', registry);
+      if (!parsed.ok) {
+        showError(parsed.error);
+        return;
+      }
+      sendWs({
+        type: 'room:create',
+        mode: parsed.state.mode,
+        timeControl,
+        playerName: playerName.trim() || 'Guest',
+        playerId: playerIdRef.current,
+        playerElo: profile?.elo,
+        customPieces,
+        loadout: [],
+        customFen: fen,
+      });
+    },
+    [buildRegistryMap, customPieces, playerName, profile?.elo, sendWs, showError, timeControl],
+  );
+
+  const handleLocalStateUpdate = useCallback(
+    (next: GameState, mover: PieceColor) => {
+      setLocalGame(next);
+      if (timeControl.initialSeconds > 0 && timeControl.incrementSeconds > 0) {
+        setLocalClocks((prev) => ({
+          ...prev,
+          [mover]: prev[mover] + timeControl.incrementSeconds,
+        }));
+      }
+    },
+    [timeControl.initialSeconds, timeControl.incrementSeconds],
+  );
+
+  const handleCreateRoom = () => {
+    matchSessionIdRef.current = `mp-${Date.now().toString(36)}`;
+    recordedMatchKeyRef.current = null;
+    setLastEloChange(null);
+    sendWs({
+      type: 'room:create',
+      mode: selectedMode,
+      timeControl,
+      playerName: playerName.trim() || 'Guest',
+      playerId: playerIdRef.current,
+      playerElo: profile?.elo,
+      customPieces: selectedMode === 'custom' ? customPieces : [],
+      loadout: selectedMode === 'custom' ? loadout : [],
+    });
+  };
+
+  const handleJoinRoom = (code: string) => {
+    matchSessionIdRef.current = `mp-${code.trim().toUpperCase()}-${Date.now().toString(36)}`;
+    recordedMatchKeyRef.current = null;
+    setLastEloChange(null);
+    sendWs({
+      type: 'room:join',
+      code: code.trim().toUpperCase(),
+      playerName: playerName.trim() || 'Guest',
+      playerId: playerIdRef.current,
+      playerElo: profile?.elo,
+      customPieces,
+      loadout,
+    });
+  };
+
+  const handleExitGame = () => {
+    if (opponentType === 'multiplayer') {
+      sendWs({ type: 'room:leave' });
+      setRoomSnapshot(null);
+    } else {
+      sendWs({ type: 'lobby:list' });
+    }
+    setLastEloChange(null);
+    setView('lobby');
+  };
+
+  const handleSavePiece = (piece: CustomPieceDef) => {
+    setCustomPieces((prev) => {
+      const idx = prev.findIndex((p) => p.id === piece.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = piece;
+        return copy;
+      }
+      return [piece, ...prev];
+    });
+    if (user) {
+      void saveCustomPieceToCloud(user.uid, piece).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleDeletePiece = (id: string) => {
+    setCustomPieces((prev) => prev.filter((p) => p.id !== id));
+    setLoadout((prev) => prev.filter((s) => s.customId !== id));
+    if (user) {
+      void deleteCustomPieceFromCloud(user.uid, id).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleImportPieces = (imported: CustomPieceDef[]) => {
+    setCustomPieces((prev) => {
+      const map = new Map(prev.map((p) => [p.id, p]));
+      for (const p of imported) map.set(p.id, p);
+      return Array.from(map.values());
+    });
+    if (user) {
+      for (const p of imported) {
+        void saveCustomPieceToCloud(user.uid, p).catch((err) =>
+          showError(parseFirestoreErrorMessage(err)),
+        );
+      }
+    }
+  };
+
+  const handleSaveCloudPosition = (pos: SavedPosition) => {
+    setCloudPositions((prev) => [pos, ...prev.filter((p) => p.id !== pos.id)]);
+    if (user) {
+      void savePositionToCloud(user.uid, pos).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleDeleteCloudPosition = (id: string) => {
+    setCloudPositions((prev) => prev.filter((p) => p.id !== id));
+    if (user) {
+      void deletePositionFromCloud(user.uid, id).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handlePlayCustomFromForge = (pieceId?: string) => {
+    setSelectedMode('custom');
+    let nextLoadout = loadout;
+    if (pieceId && !loadout.some((s) => s.customId === pieceId)) {
+      const rest = loadout.filter((s) => s.square !== 'd1');
+      nextLoadout = [...rest, { square: 'd1', customId: pieceId }];
+      setLoadout(nextLoadout);
+    }
+    launchLocalMatch('custom', 'stockfish', nextLoadout);
+  };
+
+  const activeGame = opponentType === 'multiplayer' ? roomSnapshot?.game ?? null : localGame;
+  const activeClocks = opponentType === 'multiplayer' ? roomSnapshot?.clocks ?? { w: 0, b: 0 } : localClocks;
+  const activeTimeControl = opponentType === 'multiplayer' ? roomSnapshot?.timeControl ?? timeControl : timeControl;
+
+  // Record completed match and update Elo in Firestore exactly once per finished game
+  useEffect(() => {
+    if (!user || !profile || !activeGame) return;
+    if (activeGame.status === 'active' || activeGame.status === 'waiting') {
+      // Allow rematch inside the same room to record a new match
+      if (recordedMatchKeyRef.current?.startsWith('mp-') && activeGame.history.length === 0) {
+        recordedMatchKeyRef.current = null;
+        setLastEloChange(null);
+      }
+      return;
+    }
+    if (opponentType === 'local' || playerRole === 'both' || playerRole === 'spectator') return;
+
+    const matchKey =
+      opponentType === 'multiplayer'
+        ? `mp-${roomSnapshot?.code ?? 'room'}-${activeGame.history.length}-${activeGame.winner}`
+        : `${matchSessionIdRef.current}-${activeGame.history.length}-${activeGame.winner}`;
+    if (recordedMatchKeyRef.current === matchKey) return;
+    recordedMatchKeyRef.current = matchKey;
+
+    const result: 'win' | 'loss' | 'draw' =
+      activeGame.winner === 'draw'
+        ? 'draw'
+        : activeGame.winner === playerRole
+        ? 'win'
+        : 'loss';
+
+    const oppColor = enemyOf(playerRole);
+    const opponentName =
+      opponentType === 'multiplayer'
+        ? roomSnapshot?.players?.[oppColor]?.name || 'Opponent'
+        : activeGame.mode === 'custom'
+        ? `Custom AI (Lv ${skillLevel})`
+        : `Stockfish 19 (Lv ${skillLevel})`;
+    const opponentElo =
+      opponentType === 'multiplayer'
+        ? roomSnapshot?.players?.[oppColor]?.elo ?? DEFAULT_ELO
+        : approxStockfishElo(skillLevel);
+
+    void recordMatchAndUpdateElo(user.uid, profile, {
+      mode: activeGame.mode,
+      opponentName,
+      opponentType,
+      opponentElo,
+      result,
+      endReason: activeGame.endReason,
+      plies: activeGame.history.length,
+    })
+      .then(async ({ profile: updatedProfile, match }) => {
+        setProfile(updatedProfile);
+        setLastEloChange({
+          eloBefore: match.eloBefore,
+          eloAfter: match.eloAfter,
+          eloDelta: match.eloDelta,
+        });
+        setMatchHistory((prev) => [match, ...prev].slice(0, 25));
+        const board = await loadLeaderboard();
+        setLeaderboard(board);
+      })
+      .catch((err) => showError(parseFirestoreErrorMessage(err)));
+  }, [
+    user,
+    profile,
+    activeGame,
+    opponentType,
+    playerRole,
+    roomSnapshot?.code,
+    roomSnapshot?.players,
+    skillLevel,
+    showError,
+  ]);
+
+  return (
+    <div className="min-h-screen bg-[#13171D] text-[#ECEAE4] flex flex-col">
+      {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
+      <header className="sticky top-0 z-40 bg-[#13171D]/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-[1380px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Single text wordmark */}
+          <button
+            type="button"
+            onClick={() => (view === 'game' ? handleExitGame() : setView('lobby'))}
+            className="font-display text-xl font-semibold tracking-tight text-[#ECEAE4] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Apex Chess
+          </button>
+
+          {/* Zone 2: Clean single-line navigation links */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9AA3B2]">
+            <button
+              type="button"
+              onClick={() => (view === 'game' ? handleExitGame() : setView('lobby'))}
+              className={`hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'lobby' ? 'text-[#ECEAE4]' : ''
+              }`}
+            >
+              Play
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('editor')}
+              className={`hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'editor' ? 'text-[#D4A04B]' : ''
+              }`}
+            >
+              FEN Builder
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('forge')}
+              className={`hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'forge' ? 'text-[#D4A04B]' : ''
+              }`}
+            >
+              Piece Forge
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView('lobby');
+                sendWs({ type: 'lobby:list' });
+                window.setTimeout(() => document.getElementById('multiplayer')?.scrollIntoView({ behavior: 'smooth' }), 60);
+              }}
+              className="hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Multiplayer
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('account')}
+              className={`hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                view === 'account' ? 'text-[#D4A04B]' : ''
+              }`}
+            >
+              {profile ? `Account · ${profile.elo}` : 'Account'}
+            </button>
+          </nav>
+
+          {/* Zone 3: 1 primary action */}
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => launchLocalMatch(selectedMode, 'stockfish')}
+              className="px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              New Match
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Error Toast */}
+      {toastError && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-md bg-[#2A1919] border border-red-500/50 text-xs text-red-100 shadow-xl">
+          {toastError}
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1">
+        {view === 'lobby' && (
+          <LobbyView
+            selectedMode={selectedMode}
+            onSelectMode={setSelectedMode}
+            timeControl={timeControl}
+            onSelectTimeControl={setTimeControl}
+            skillLevel={skillLevel}
+            onChangeSkillLevel={setSkillLevel}
+            sideChoice={sideChoice}
+            onChangeSideChoice={setSideChoice}
+            customPieces={customPieces}
+            loadout={loadout}
+            botPreset={botPreset}
+            onChangeLoadout={setLoadout}
+            onChangeBotPreset={setBotPreset}
+            playerName={playerName}
+            onChangePlayerName={setPlayerName}
+            userElo={profile?.elo}
+            isSignedIn={Boolean(user)}
+            openRooms={openRooms}
+            wsConnected={wsConnected}
+            onRefreshRooms={() => sendWs({ type: 'lobby:list' })}
+            onStartVsStockfish={() => launchLocalMatch(selectedMode, 'stockfish')}
+            onStartLocal={() => launchLocalMatch(selectedMode, 'local')}
+            onCreateRoom={handleCreateRoom}
+            onJoinRoom={handleJoinRoom}
+            onOpenForge={() => setView('forge')}
+            onOpenEditor={() => setView('editor')}
+            onOpenAccount={() => setView('account')}
+          />
+        )}
+
+        {view === 'forge' && (
+          <PieceForge
+            pieces={customPieces}
+            isSignedIn={Boolean(user)}
+            onSavePiece={handleSavePiece}
+            onDeletePiece={handleDeletePiece}
+            onImportPieces={handleImportPieces}
+            onPlayCustomNow={handlePlayCustomFromForge}
+          />
+        )}
+
+        {view === 'editor' && (
+          <BoardEditor
+            customPieces={customPieces}
+            theme={theme}
+            isSignedIn={Boolean(user)}
+            cloudPositions={cloudPositions}
+            onSaveCloudPosition={handleSaveCloudPosition}
+            onDeleteCloudPosition={handleDeleteCloudPosition}
+            onChangeTheme={setTheme}
+            onPlayPosition={launchFromFen}
+            onHostPosition={handleHostFromFen}
+            onOpenForge={() => setView('forge')}
+          />
+        )}
+
+        {view === 'account' && (
+          <AccountView
+            authReady={authReady}
+            user={user}
+            profile={profile}
+            customPieceCount={customPieces.filter((p) => !p.isStarter).length}
+            savedPositionCount={cloudPositions.length}
+            matches={matchHistory}
+            leaderboard={leaderboard}
+            isLoadingData={isLoadingAccountData}
+            authError={authError}
+            onSignIn={handleGoogleSignIn}
+            onSignOut={handleSignOut}
+            onUpdateDisplayName={handleUpdateProfileName}
+            onRefreshLeaderboard={handleRefreshLeaderboard}
+            onOpenForge={() => setView('forge')}
+          />
+        )}
+
+        {view === 'game' && activeGame && (
+          <GameView
+            game={activeGame}
+            opponentType={opponentType}
+            playerRole={playerRole}
+            playerName={playerName}
+            players={roomSnapshot?.players}
+            timeControl={activeTimeControl}
+            clocks={activeClocks}
+            skillLevel={skillLevel}
+            userElo={profile?.elo}
+            lastEloChange={lastEloChange}
+            roomCode={roomSnapshot?.code}
+            drawOfferBy={roomSnapshot?.drawOfferBy}
+            chat={roomSnapshot?.chat}
+            theme={theme}
+            onChangeTheme={setTheme}
+            onLocalStateUpdate={handleLocalStateUpdate}
+            onWsMove={(from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) =>
+              sendWs({ type: 'game:move', from, to, promotion })
+            }
+            onWsDrop={(pieceType: StandardPieceType, to: SquareCoord) =>
+              sendWs({ type: 'game:drop', pieceType, to })
+            }
+            onWsAbility={(req: ActiveAbilityRequest) => sendWs({ type: 'game:ability', req })}
+            onWsResign={() => sendWs({ type: 'game:resign' })}
+            onWsDrawOffer={() => sendWs({ type: 'game:draw_offer' })}
+            onWsDrawAccept={() => sendWs({ type: 'game:draw_accept' })}
+            onWsRematch={() => sendWs({ type: 'game:rematch' })}
+            onWsChat={(text: string) => sendWs({ type: 'game:chat', text })}
+            onLocalResign={() => {
+              if (!localGame || localGame.status !== 'active') return;
+              const loser = playerRole === 'both' ? localGame.turn : (playerRole as PieceColor);
+              setLocalGame({
+                ...localGame,
+                status: 'victory',
+                winner: enemyOf(loser),
+                endReason: `${loser === 'w' ? 'White' : 'Black'} resigned.`,
+              });
+            }}
+            onLocalRematch={() =>
+              activeCustomFen
+                ? launchFromFen(
+                    activeCustomFen,
+                    opponentType === 'local' ? 'local' : 'stockfish',
+                    playerRole === 'b' ? 'b' : 'w',
+                  )
+                : launchLocalMatch(selectedMode, opponentType === 'local' ? 'local' : 'stockfish')
+            }
+            onExit={handleExitGame}
+          />
+        )}
+      </main>
+
+      {/* Quiet footer */}
+      <footer className="border-t border-white/8 py-5 px-6 mt-8">
+        <div className="max-w-[1380px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#6E7887]">
+          <span>Apex Chess · Standard, Chess960, Variants & Custom Mode</span>
+          <span>Stockfish 19 · Live Multiplayer · AI Custom Piece Forge</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

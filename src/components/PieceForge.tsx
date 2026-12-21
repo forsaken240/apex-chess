@@ -1,0 +1,656 @@
+import { useRef, useState } from 'react';
+import {
+  Download,
+  ImagePlus,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import type { CustomAbility, CustomPieceDef } from '../shared/types';
+import { STARTER_CUSTOM_PIECES } from '../shared/starterPieces';
+import { CustomPieceAvatar } from './ChessPieces';
+
+interface PieceForgeProps {
+  pieces: CustomPieceDef[];
+  isSignedIn?: boolean;
+  onSavePiece: (piece: CustomPieceDef) => void;
+  onDeletePiece: (id: string) => void;
+  onImportPieces: (imported: CustomPieceDef[]) => void;
+  onPlayCustomNow: (pieceId?: string) => void;
+}
+
+const EXAMPLE_PROMPTS = [
+  'Nuke: Kills every piece in a 9x9 square including kings when activated or captured. Can jump and teleport to any empty square.',
+  'Void Empress: Moves like a queen + knight, starts with 2 shields, fires piercing lasers in any direction, converts adjacent enemies, and gets an extra turn after capturing.',
+  'Storm Herald: Teleports onto enemies, chains lightning to 4 nearby enemy pieces, freezes a 5x5 zone for 2 turns, and summons pawns.',
+  'Immortal Vanguard: Cannot be captured or exploded, pushes nearby enemies back with a shockwave, and wins the game if it reaches rank 8.',
+];
+
+async function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const size = 200;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        // Center-crop square
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.fillStyle = '#141920';
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function PieceForge({
+  pieces,
+  isSignedIn = false,
+  onSavePiece,
+  onDeletePiece,
+  onImportPieces,
+  onPlayCustomNow,
+}: PieceForgeProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [abilityPrompt, setAbilityPrompt] = useState('');
+  const [compiledPiece, setCompiledPiece] = useState<CustomPieceDef | null>(null);
+  const [appendPrompt, setAppendPrompt] = useState('');
+  const [isCompiling, setIsCompiling] = useState(false);
+  const [isAppending, setIsAppending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const resetDraft = () => {
+    setEditingId(null);
+    setName('');
+    setImageUrl('');
+    setAbilityPrompt('');
+    setCompiledPiece(null);
+    setAppendPrompt('');
+    setErrorMsg(null);
+    setStatusMsg(null);
+  };
+
+  const handleLoadForEdit = (piece: CustomPieceDef) => {
+    setEditingId(piece.id);
+    setName(piece.name);
+    setImageUrl(piece.imageUrl);
+    setAbilityPrompt(piece.promptHistory?.[0] ?? piece.summary);
+    setCompiledPiece({ ...piece, abilities: piece.abilities.map((a) => ({ ...a })) });
+    setAppendPrompt('');
+    setErrorMsg(null);
+    setStatusMsg(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Please upload a PNG, JPG, WebP, or GIF image.');
+      return;
+    }
+    try {
+      const dataUrl = await resizeImageToDataUrl(file);
+      setImageUrl(dataUrl);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed.');
+    }
+  };
+
+  const handleCompile = async () => {
+    if (!name.trim()) {
+      setErrorMsg('Step 1: Enter a name for your piece first.');
+      return;
+    }
+    if (!abilityPrompt.trim()) {
+      setErrorMsg('Step 3: Describe your piece’s abilities for the AI.');
+      return;
+    }
+    setIsCompiling(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    try {
+      const res = await fetch('/api/pieces/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          prompt: abilityPrompt.trim(),
+          imageDataUrl: imageUrl.startsWith('data:image/') ? imageUrl : undefined,
+          mode: 'create',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not compile abilities.');
+      }
+
+      const created: CustomPieceDef = {
+        id: editingId ?? `custom-${Date.now().toString(36)}`,
+        name: name.trim(),
+        symbol: data.symbol || name.trim().slice(0, 2).toUpperCase(),
+        imageUrl: imageUrl || STARTER_CUSTOM_PIECES[0].imageUrl,
+        summary: data.summary,
+        materialValue: data.materialValue,
+        movement: data.movement,
+        abilities: data.abilities,
+        promptHistory: [abilityPrompt.trim()],
+        createdAt: Date.now(),
+      };
+      setCompiledPiece(created);
+      onSavePiece(created);
+      setEditingId(created.id);
+      setStatusMsg(`Saved "${created.name}" with ${created.abilities.length} executable ability(s). Add more anytime below.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'AI compilation failed.');
+    } finally {
+      setIsCompiling(false);
+    }
+  };
+
+  const handleAppendAbility = async () => {
+    if (!compiledPiece || !appendPrompt.trim()) return;
+    setIsAppending(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    try {
+      const res = await fetch('/api/pieces/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: compiledPiece.name,
+          prompt: appendPrompt.trim(),
+          imageDataUrl: imageUrl.startsWith('data:image/') ? imageUrl : undefined,
+          mode: 'append',
+          existingPiece: compiledPiece,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not add ability.');
+      }
+      const newAbilities: CustomAbility[] = Array.isArray(data.abilities) ? data.abilities : [];
+      const updated: CustomPieceDef = {
+        ...compiledPiece,
+        name: name.trim() || compiledPiece.name,
+        imageUrl: imageUrl || compiledPiece.imageUrl,
+        movement: data.movement ?? compiledPiece.movement,
+        materialValue: Math.max(compiledPiece.materialValue, data.materialValue ?? 0),
+        abilities: [...compiledPiece.abilities, ...newAbilities],
+        promptHistory: [...(compiledPiece.promptHistory ?? []), appendPrompt.trim()],
+      };
+      setCompiledPiece(updated);
+      onSavePiece(updated);
+      setAppendPrompt('');
+      setStatusMsg(`Added ${newAbilities.length} new ability(s). Total: ${updated.abilities.length} (no cap!).`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add ability.');
+    } finally {
+      setIsAppending(false);
+    }
+  };
+
+  const handleRemoveAbility = (abilityId: string) => {
+    if (!compiledPiece) return;
+    const updated: CustomPieceDef = {
+      ...compiledPiece,
+      abilities: compiledPiece.abilities.filter((a) => a.id !== abilityId),
+    };
+    setCompiledPiece(updated);
+    onSavePiece(updated);
+  };
+
+  const handleExportJson = () => {
+    const customOnly = pieces.filter((p) => !p.isStarter);
+    const data = JSON.stringify(customOnly.length > 0 ? customOnly : pieces, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'apex-chess-custom-pieces.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      const valid = list.filter((x): x is CustomPieceDef => Boolean(x?.id && x?.name && x?.movement && Array.isArray(x?.abilities)));
+      if (valid.length === 0) throw new Error('No valid custom pieces found in JSON file.');
+      onImportPieces(valid);
+      setStatusMsg(`Imported ${valid.length} custom piece(s).`);
+      setErrorMsg(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid JSON file.');
+    }
+  };
+
+  const previewDef: CustomPieceDef = compiledPiece ?? {
+    id: 'preview',
+    name: name || 'Untitled Piece',
+    symbol: (name.trim().slice(0, 2) || '??').toUpperCase(),
+    imageUrl,
+    summary: '',
+    materialValue: 15,
+    movement: { archetypes: ['queen'], maxRange: 8, canJump: false, canTeleportEmpty: false, canTeleportCapture: false },
+    abilities: [],
+    createdAt: Date.now(),
+  };
+
+  return (
+    <div className="max-w-[1200px] mx-auto px-6 py-10 space-y-12">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-white/10">
+        <div className="space-y-2 max-w-2xl">
+          <p className="text-xs font-medium text-[#D4A04B]">AI Custom Piece Forge</p>
+          <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
+            Design any piece with unlimited abilities
+          </h1>
+          <p className="text-sm text-[#9AA3B2] leading-relaxed">
+            Name your piece, upload custom artwork, and describe whatever rules you want—from a 9x9 tactical nuke to teleporting laser bishops. Stack as many abilities as you like and take them straight into Custom Mode.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={resetDraft}
+            className="px-4 py-2 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            New Piece
+          </button>
+          <button
+            onClick={() => onPlayCustomNow(compiledPiece?.id)}
+            className="px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Play Custom Mode
+          </button>
+        </div>
+      </div>
+
+      {/* Builder Split Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: 3-Step Input Form */}
+        <div className="lg:col-span-7 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-6">
+          {/* Step 1: Name */}
+          <div className="space-y-2">
+            <label htmlFor="piece-name" className="block text-sm font-semibold text-[#ECEAE4]">
+              01. Piece name
+            </label>
+            <input
+              id="piece-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Nuke, Void Empress, Railgun Knight"
+              maxLength={40}
+              className="w-full px-3.5 py-2.5 text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] placeholder:text-[#667085] focus:border-[#D4A04B] outline-none"
+            />
+          </div>
+
+          {/* Step 2: Upload Picture */}
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-[#ECEAE4]">
+              02. Upload piece artwork
+            </label>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(true);
+              }}
+              onDragLeave={() => setIsDraggingFile(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(false);
+                void handleFile(e.dataTransfer.files?.[0]);
+              }}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex items-center gap-4 p-4 rounded-md border border-dashed cursor-pointer transition-colors ${
+                isDraggingFile
+                  ? 'border-[#D4A04B] bg-[#D4A04B]/10'
+                  : 'border-white/15 bg-[#13171D] hover:border-white/30'
+              }`}
+            >
+              <div className="w-16 h-16 shrink-0">
+                <CustomPieceAvatar def={previewDef} color="w" sizeClass="w-16 h-16" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-medium text-[#ECEAE4] flex items-center gap-1.5">
+                  <ImagePlus className="w-4 h-4 text-[#D4A04B]" />
+                  {imageUrl ? 'Replace uploaded picture' : 'Click or drop an image here'}
+                </p>
+                <p className="text-xs text-[#9AA3B2]">
+                  PNG, JPG, WebP, or GIF. Automatically cropped square and synced into online Custom matches.
+                </p>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => void handleFile(e.target.files?.[0])}
+              />
+            </div>
+            {/* Quick art buttons from our generated emblems */}
+            <div className="flex items-center gap-2 pt-1 flex-wrap">
+              <span className="text-xs text-[#9AA3B2]">Or pick starter art:</span>
+              {STARTER_CUSTOM_PIECES.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => setImageUrl(sp.imageUrl)}
+                  className={`px-2.5 py-1 text-xs rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                    imageUrl === sp.imageUrl
+                      ? 'border-[#D4A04B] bg-[#D4A04B]/15 text-[#ECEAE4]'
+                      : 'border-white/10 text-[#9AA3B2] hover:text-[#ECEAE4]'
+                  }`}
+                >
+                  {sp.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Step 3: Describe Abilities */}
+          <div className="space-y-2">
+            <label htmlFor="piece-abilities" className="block text-sm font-semibold text-[#ECEAE4]">
+              03. Describe abilities for the AI (no cap, overpowered allowed)
+            </label>
+            <textarea
+              id="piece-abilities"
+              rows={4}
+              value={abilityPrompt}
+              onChange={(e) => setAbilityPrompt(e.target.value)}
+              placeholder="Example: Kills every piece in a 9x9 square when detonated or captured. Can teleport anywhere empty, starts with a shield, and takes an extra turn after capturing."
+              className="w-full px-3.5 py-2.5 text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] placeholder:text-[#667085] focus:border-[#D4A04B] outline-none resize-y"
+            />
+            <div className="flex flex-wrap gap-2 pt-1">
+              {EXAMPLE_PROMPTS.map((ex, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => {
+                    const label = ex.split(':')[0];
+                    if (!name.trim()) setName(label);
+                    setAbilityPrompt(ex);
+                  }}
+                  className="text-left text-xs text-[#9AA3B2] hover:text-[#D4A04B] transition-colors cursor-pointer"
+                >
+                  Try: {ex.split(':')[0]}
+                  {i < EXAMPLE_PROMPTS.length - 1 ? ' ·' : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-md bg-red-500/12 border border-red-500/35 text-xs text-red-200">
+              {errorMsg}
+            </div>
+          )}
+          {statusMsg && (
+            <div className="p-3 rounded-md bg-emerald-500/12 border border-emerald-500/35 text-xs text-emerald-200">
+              {statusMsg}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleCompile()}
+            disabled={isCompiling}
+            className="w-full py-3 px-4 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] disabled:opacity-60 text-[#13171D] font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            {isCompiling ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Generating abilities with AI...
+              </>
+            ) : (
+              <>
+                <Wand2 className="w-4 h-4" />
+                {compiledPiece ? 'Recompile Piece with AI' : 'Generate Piece with AI'}
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Right: Live Compiled Blueprint + Unlimited Ability Stacker */}
+        <div className="lg:col-span-5 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-5">
+          <div className="flex items-center gap-4 pb-4 border-b border-white/10">
+            <div className="flex items-center gap-2 shrink-0">
+              <CustomPieceAvatar def={previewDef} color="w" sizeClass="w-16 h-16" />
+              <CustomPieceAvatar def={previewDef} color="b" sizeClass="w-12 h-12" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-semibold text-[#ECEAE4] truncate">
+                {compiledPiece ? compiledPiece.name : name || 'Live Piece Preview'}
+              </h2>
+              <p className="text-xs text-[#9AA3B2] mt-0.5 tabular-nums">
+                {compiledPiece
+                  ? `Value ${compiledPiece.materialValue} · ${compiledPiece.abilities.length} abilities · Symbol ${compiledPiece.symbol}`
+                  : 'White & Black rims preview'}
+              </p>
+            </div>
+          </div>
+
+          {compiledPiece ? (
+            <div className="space-y-4">
+              <p className="text-xs text-[#CFD5DF] leading-relaxed">{compiledPiece.summary}</p>
+
+              {/* Movement summary */}
+              <div className="py-2.5 border-y border-white/8 text-xs text-[#9AA3B2] space-y-1">
+                <div>
+                  <span className="text-[#ECEAE4] font-medium">Movement:</span>{' '}
+                  {compiledPiece.movement.archetypes.join(' + ')} (range {compiledPiece.movement.maxRange})
+                </div>
+                <div className="flex flex-wrap gap-x-2">
+                  {compiledPiece.movement.canJump && <span>Can jump blockers</span>}
+                  {compiledPiece.movement.canTeleportEmpty && <span>· Teleport empty</span>}
+                  {compiledPiece.movement.canTeleportCapture && <span>· Teleport capture</span>}
+                  {compiledPiece.movement.ignoreCheck && <span>· Ignores pins</span>}
+                </div>
+              </div>
+
+              {/* Abilities list (UNLIMITED) */}
+              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                <p className="text-xs font-medium text-[#9AA3B2]">
+                  Compiled abilities ({compiledPiece.abilities.length})
+                </p>
+                {compiledPiece.abilities.length === 0 ? (
+                  <p className="text-xs text-[#667085]">No special abilities yet. Add one below!</p>
+                ) : (
+                  compiledPiece.abilities.map((ab) => (
+                    <div
+                      key={ab.id}
+                      className="p-3 rounded-md bg-[#13171D] border border-white/8 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#ECEAE4]">
+                          <span
+                            className="inline-block w-2 h-2 rounded-sm shrink-0"
+                            style={{ backgroundColor: ab.vfxColor || '#D4A04B' }}
+                          />
+                          <span className="truncate">{ab.name}</span>
+                        </div>
+                        <p className="text-[11px] text-[#9AA3B2] leading-snug">{ab.description}</p>
+                        <p className="text-[10px] font-mono text-[#6E7887] tabular-nums">
+                          {ab.trigger.replace('_', ' ')} · {ab.type.replace('_', ' ')}
+                          {ab.size ? ` · ${ab.size}x${ab.size}` : ''}
+                          {ab.power ? ` · x${ab.power}` : ''}
+                          {ab.maxUses ? ` · ${ab.maxUses} use(s)` : ' · unlimited uses'}
+                          {ab.canKillKing ? ' · kills king' : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAbility(ab.id)}
+                        className="p-1 text-[#667085] hover:text-red-400 transition-colors cursor-pointer shrink-0"
+                        title="Remove ability"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Stack unlimited more abilities */}
+              <div className="pt-3 border-t border-white/10 space-y-2">
+                <label className="block text-xs font-semibold text-[#ECEAE4]">
+                  Add another ability (no cap)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={appendPrompt}
+                    onChange={(e) => setAppendPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleAppendAbility();
+                    }}
+                    placeholder="e.g. Also freeze a 5x5 area when moving"
+                    className="flex-1 min-w-0 px-3 py-2 text-xs bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] placeholder:text-[#667085] focus:border-[#D4A04B] outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAppending || !appendPrompt.trim()}
+                    onClick={() => void handleAppendAbility()}
+                    className="px-3 py-2 rounded-md bg-[#252E3B] hover:bg-[#313D4E] disabled:opacity-50 text-xs font-medium text-[#ECEAE4] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {isAppending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="py-10 text-center space-y-2">
+              <p className="text-sm text-[#9AA3B2]">Your AI-compiled piece rules will appear here.</p>
+              <p className="text-xs text-[#667085]">
+                Once generated, you can keep stacking unlimited additional abilities onto the same piece.
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Saved Custom Pieces Library */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+              Your piece library ({pieces.length})
+            </h2>
+            <p className="text-xs text-[#9AA3B2]">
+              {isSignedIn
+                ? 'Synced to your Google account and shared automatically in online Custom Mode matches.'
+                : 'Saved locally in this browser. Sign in under Account to back up your pieces to the cloud.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="px-3 py-1.5 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="px-3 py-1.5 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export JSON
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json"
+              className="hidden"
+              onChange={(e) => void handleImportJson(e.target.files?.[0])}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {pieces.map((p) => (
+            <div
+              key={p.id}
+              className="bg-[#1B212A] border border-white/10 rounded-lg p-4 flex flex-col justify-between gap-4 hover:border-white/25 transition-colors"
+            >
+              <div className="flex items-start gap-3.5">
+                <CustomPieceAvatar def={p} color="w" sizeClass="w-14 h-14 shrink-0" />
+                <div className="min-w-0 space-y-1">
+                  <h3 className="font-semibold text-base text-[#ECEAE4] truncate">{p.name}</h3>
+                  <p className="text-xs text-[#9AA3B2] tabular-nums">
+                    {p.abilities.length} abilities · Value {p.materialValue}
+                    {p.isStarter ? ' · Starter' : ''}
+                  </p>
+                  <p className="text-xs text-[#CFD5DF]/80 line-clamp-2 leading-relaxed">{p.summary}</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-3 border-t border-white/8 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleLoadForEdit(p)}
+                  className="font-medium text-[#D4A04B] hover:text-[#E5B869] cursor-pointer"
+                >
+                  Edit / Add Abilities
+                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onPlayCustomNow(p.id)}
+                    className="font-medium text-[#ECEAE4] hover:text-[#D4A04B] cursor-pointer"
+                  >
+                    Deploy
+                  </button>
+                  {!p.isStarter && (
+                    <button
+                      type="button"
+                      onClick={() => onDeletePiece(p.id)}
+                      className="text-[#667085] hover:text-red-400 cursor-pointer"
+                      title="Delete piece"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
