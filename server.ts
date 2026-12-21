@@ -185,14 +185,19 @@ app.post('/api/pieces/compile', async (req, res) => {
       existingPiece?: CustomPieceDef;
     };
 
+    const allowedMimes = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
     if (!name?.trim() || !prompt?.trim()) {
       res.status(400).json({ error: 'Piece name and ability description are required.' });
+      return;
+    }
+    if (name.trim().length > 60 || prompt.trim().length > 4000) {
+      res.status(400).json({ error: 'Piece name (max 60) or description (max 4000) is too long.' });
       return;
     }
 
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
-        error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.',
+        error: 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your environment variables and redeploy.',
       });
       return;
     }
@@ -202,17 +207,23 @@ app.post('/api/pieces/compile', async (req, res) => {
       | { type: 'image'; mime_type: string; data: string }
     > = [];
 
-    // Attach uploaded piece image for multimodal context if provided as base64 data URL
+    // Attach uploaded piece image for multimodal context if provided as an allowed base64 data URL
     if (typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image/')) {
       const commaIdx = imageDataUrl.indexOf(',');
       if (commaIdx > 0) {
         const header = imageDataUrl.slice(5, commaIdx);
-        const mimeType = header.split(';')[0] || 'image/png';
+        const [rawMime, encoding] = header.split(';');
+        const mimeType = (rawMime || '').toLowerCase();
         const base64Data = imageDataUrl.slice(commaIdx + 1);
-        if (base64Data.length > 0 && base64Data.length < 6_000_000) {
+        if (
+          encoding === 'base64' &&
+          allowedMimes.has(mimeType) &&
+          base64Data.length > 0 &&
+          base64Data.length <= 4_000_000
+        ) {
           inputBlocks.push({
             type: 'image',
-            mime_type: mimeType,
+            mime_type: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
             data: base64Data,
           });
         }
@@ -223,8 +234,8 @@ app.post('/api/pieces/compile', async (req, res) => {
       compileMode === 'append' && existingPiece
         ? `Piece Name: "${name.trim()}"
 Mode: APPEND NEW ABILITIES to this existing piece.
-Existing movement: ${JSON.stringify(existingPiece.movement)}
-Existing abilities (${existingPiece.abilities.length}): ${existingPiece.abilities.map((a) => `${a.name} (${a.type}, ${a.trigger})`).join(', ')}
+Existing movement: ${JSON.stringify(existingPiece.movement).slice(0, 1000)}
+Existing abilities (${existingPiece.abilities.length}): ${existingPiece.abilities.slice(0, 100).map((a) => `${String(a.name).slice(0, 60)} (${a.type}, ${a.trigger})`).join(', ')}
 
 User's new ability request to ADD:
 "${prompt.trim()}"
@@ -250,7 +261,10 @@ Compile this into a complete custom chess piece specification with ALL requested
       },
     });
 
-    const raw = interaction.output_text?.trim();
+    const trimmedOutput = interaction.output_text?.trim() ?? '';
+    const raw = trimmedOutput.startsWith('```')
+      ? trimmedOutput.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim()
+      : trimmedOutput;
     if (!raw) {
       res.status(502).json({ error: 'Empty response from AI compiler. Please try rephrasing.' });
       return;

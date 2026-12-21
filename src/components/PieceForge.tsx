@@ -61,6 +61,22 @@ async function resizeImageToDataUrl(file: File): Promise<string> {
   });
 }
 
+async function parseJsonResponse(res: Response): Promise<Record<string, unknown>> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    if (res.status === 404) {
+      throw new Error('AI piece endpoint (/api/pieces/compile) was not found on this host.');
+    }
+    throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+  }
+}
+
 export function PieceForge({
   pieces,
   isSignedIn = false,
@@ -146,20 +162,27 @@ export function PieceForge({
           mode: 'create',
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data?.error || 'Could not compile abilities.');
+        throw new Error(
+          typeof data.error === 'string' ? data.error : 'Could not compile abilities.',
+        );
       }
 
       const created: CustomPieceDef = {
         id: editingId ?? `custom-${Date.now().toString(36)}`,
         name: name.trim(),
-        symbol: data.symbol || name.trim().slice(0, 2).toUpperCase(),
+        symbol:
+          typeof data.symbol === 'string' && data.symbol
+            ? data.symbol
+            : name.trim().slice(0, 2).toUpperCase(),
         imageUrl: imageUrl || STARTER_CUSTOM_PIECES[0].imageUrl,
-        summary: data.summary,
-        materialValue: data.materialValue,
-        movement: data.movement,
-        abilities: data.abilities,
+        summary: typeof data.summary === 'string' ? data.summary : '',
+        materialValue: typeof data.materialValue === 'number' ? data.materialValue : 15,
+        movement: data.movement as CustomPieceDef['movement'],
+        abilities: Array.isArray(data.abilities)
+          ? (data.abilities as CustomAbility[])
+          : [],
         promptHistory: [abilityPrompt.trim()],
         createdAt: Date.now(),
       };
@@ -192,17 +215,24 @@ export function PieceForge({
           existingPiece: compiledPiece,
         }),
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data?.error || 'Could not add ability.');
+        throw new Error(
+          typeof data.error === 'string' ? data.error : 'Could not add ability.',
+        );
       }
-      const newAbilities: CustomAbility[] = Array.isArray(data.abilities) ? data.abilities : [];
+      const newAbilities: CustomAbility[] = Array.isArray(data.abilities)
+        ? (data.abilities as CustomAbility[])
+        : [];
       const updated: CustomPieceDef = {
         ...compiledPiece,
         name: name.trim() || compiledPiece.name,
         imageUrl: imageUrl || compiledPiece.imageUrl,
-        movement: data.movement ?? compiledPiece.movement,
-        materialValue: Math.max(compiledPiece.materialValue, data.materialValue ?? 0),
+        movement: (data.movement as CustomPieceDef['movement']) ?? compiledPiece.movement,
+        materialValue: Math.max(
+          compiledPiece.materialValue,
+          typeof data.materialValue === 'number' ? data.materialValue : 0,
+        ),
         abilities: [...compiledPiece.abilities, ...newAbilities],
         promptHistory: [...(compiledPiece.promptHistory ?? []), appendPrompt.trim()],
       };

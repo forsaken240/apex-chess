@@ -1,0 +1,370 @@
+import { GoogleGenAI } from '@google/genai';
+
+interface ServerlessRequest {
+  method?: string;
+  body?: unknown;
+}
+
+interface ServerlessResponse {
+  status: (code: number) => ServerlessResponse;
+  json: (body: unknown) => void;
+  setHeader: (name: string, value: string) => void;
+  end: () => void;
+}
+
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
+
+const COMPILE_SCHEMA = {
+  type: 'object',
+  properties: {
+    symbol: {
+      type: 'string',
+      description: 'Short 1-2 uppercase letter chess notation symbol for this piece (e.g. NK, PR, LW, VD).',
+    },
+    summary: {
+      type: 'string',
+      description: 'Concise 1-2 sentence tactical summary describing what this piece can do.',
+    },
+    materialValue: {
+      type: 'integer',
+      description: 'Relative strength value (pawn=1, knight=3, queen=9, overpowered=20..100).',
+    },
+    movement: {
+      type: 'object',
+      properties: {
+        archetypes: {
+          type: 'array',
+          items: { type: 'string', enum: ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'] },
+          description: 'Combined movement archetypes (union of all listed).',
+        },
+        maxRange: { type: 'integer', description: 'Max slide distance from 1 to 8 (8 = full board).' },
+        canJump: { type: 'boolean', description: 'True if piece can leap over blockers.' },
+        canTeleportEmpty: { type: 'boolean', description: 'True if piece can move to any empty square on the board.' },
+        canTeleportCapture: { type: 'boolean', description: 'True if piece can teleport directly onto enemy pieces.' },
+        ignoreCheck: { type: 'boolean', description: 'True if piece can act ignoring king pins.' },
+        customLeaps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              dx: { type: 'integer' },
+              dy: { type: 'integer' },
+            },
+            required: ['dx', 'dy'],
+          },
+          description: 'Optional extra leap vectors (dx, dy).',
+        },
+      },
+      required: ['archetypes', 'maxRange', 'canJump', 'canTeleportEmpty', 'canTeleportCapture'],
+    },
+    abilities: {
+      type: 'array',
+      description: 'Complete list of structured executable abilities. Do NOT cap the count; include every single ability requested.',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Short punchy ability name.' },
+          type: {
+            type: 'string',
+            enum: [
+              'area_blast',
+              'line_laser',
+              'teleport',
+              'convert',
+              'summon',
+              'freeze',
+              'shield',
+              'extra_turn',
+              'revive',
+              'swap',
+              'chain_lightning',
+              'immortal',
+              'push_pull',
+              'global_strike',
+              'win_on_reach',
+              'aura_buff',
+            ],
+          },
+          trigger: {
+            type: 'string',
+            enum: ['activated', 'on_move', 'on_capture', 'on_death', 'passive'],
+          },
+          description: { type: 'string', description: 'Clear plain-English description of what happens.' },
+          size: { type: 'integer', description: 'Grid width for area_blast/freeze/push_pull/aura_buff (e.g. 9 for a 9x9 nuke, 3 for 3x3).' },
+          range: { type: 'integer', description: 'Targeting range in squares (1..8, 8 = whole board).' },
+          power: { type: 'integer', description: 'Numeric magnitude: shield hits, freeze turns, lightning bounces, spawn count, extra turns.' },
+          affectsAllies: { type: 'boolean', description: 'True if friendly pieces are hit too.' },
+          affectsSelf: { type: 'boolean', description: 'True if the casting piece is destroyed/affected.' },
+          canKillKing: { type: 'boolean', description: 'True if the ability can kill or target kings (e.g. overpowered nuke!).' },
+          direction: { type: 'string', enum: ['orthogonal', 'diagonal', 'all', 'forward'] },
+          cooldown: { type: 'integer', description: 'Cooldown in turns (0 = no cooldown).' },
+          maxUses: { type: 'integer', description: 'Max uses per game (0 = unlimited uses).' },
+          summonType: { type: 'string', enum: ['p', 'n', 'b', 'r', 'q', 'self'] },
+          targetRank: { type: 'integer', description: 'For win_on_reach: 1..8 (8 = enemy back rank).' },
+          pushMode: { type: 'string', enum: ['push', 'pull'] },
+          vfxColor: { type: 'string', description: 'Hex accent color for animation (e.g. #EF4444, #F59E0B, #38BDF8, #10B981, #A855F7).' },
+        },
+        required: ['name', 'type', 'trigger', 'description'],
+      },
+    },
+  },
+  required: ['symbol', 'summary', 'materialValue', 'movement', 'abilities'],
+};
+
+const SYSTEM_INSTRUCTION = `You are the rules compiler for Apex Chess, a sandbox chess studio where custom pieces have NO power cap and NO limit on how many abilities they can have.
+
+Your job is to translate a user's natural-language piece description (and optional image of the piece) into a precise JSON rules object that our TypeScript chess engine executes directly.
+
+Rules:
+1. NEVER refuse or nerf overpowered abilities! If the user asks for a 9x9 nuke that kills everything including kings, set type="area_blast", size=9, canKillKing=true, affectsAllies=true, affectsSelf=true. If they ask for unlimited uses, set maxUses=0 and cooldown=0.
+2. There is NO cap on abilities. If the user describes 1 ability, 5 abilities, or 12 abilities, include EVERY single one faithfully.
+3. For movement, combine all requested archetypes (e.g. "queen + knight" => ["queen","knight"], maxRange=8). If they mention flying/hopping/jumping, set canJump=true. If they say "can teleport anywhere", set canTeleportEmpty=true (and canTeleportCapture=true if it can teleport onto enemies). If no movement is specified, choose a fitting default (e.g. ["king","rook"] or ["queen"] for powerful pieces).
+4. Map triggers carefully:
+   - "when activated / can fire / button / click to use / detonate" => "activated"
+   - "whenever it moves / on landing / after moving" => "on_move"
+   - "when it captures / on kill" => "on_capture"
+   - "when captured / on death / dead man" => "on_death"
+   - "always / starts with / immune / passive" => "passive"
+5. If a piece is a bomb/nuke and user says "explodes", default to "activated" (so the player can trigger it right away!) and optionally add an "on_death" fallout blast if implied.
+6. Choose crisp, high-contrast VFX hex colors (#EF4444 red for blasts, #F59E0B amber for lasers, #38BDF8 sky blue for frost/shields/warp, #A855F7 purple for convert/arcane, #10B981 emerald for revive/summon, #D4A04B brass for extra turns).
+7. Always return valid JSON matching the schema.`;
+
+function createAbilityId(): string {
+  return `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function parseBody(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'string') {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  return {};
+}
+
+function stripJsonFences(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('```')) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+  }
+  return trimmed;
+}
+
+export default async function handler(req: ServerlessRequest, res: ServerlessResponse) {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    res.status(204).end();
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST, OPTIONS');
+    res.status(405).json({ error: 'Method not allowed. Use POST.' });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = parseBody(req.body);
+  } catch {
+    res.status(400).json({ error: 'Invalid JSON request body.' });
+    return;
+  }
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const imageDataUrl = typeof body.imageDataUrl === 'string' ? body.imageDataUrl : undefined;
+  const compileMode = body.mode === 'append' ? 'append' : 'create';
+  const existingPiece =
+    body.existingPiece && typeof body.existingPiece === 'object' && !Array.isArray(body.existingPiece)
+      ? (body.existingPiece as {
+          movement?: unknown;
+          abilities?: Array<{ name?: unknown; type?: unknown; trigger?: unknown }>;
+        })
+      : undefined;
+
+  if (!name || !prompt) {
+    res.status(400).json({ error: 'Piece name and ability description are required.' });
+    return;
+  }
+
+  if (name.length > 60) {
+    res.status(400).json({ error: 'Piece name must be 60 characters or fewer.' });
+    return;
+  }
+
+  if (prompt.length > 4000) {
+    res.status(400).json({ error: 'Ability description must be 4000 characters or fewer.' });
+    return;
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    res.status(503).json({
+      error:
+        'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in your hosting environment variables and redeploy.',
+    });
+    return;
+  }
+
+  try {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const inputBlocks: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; mime_type: string; data: string }
+    > = [];
+
+    if (imageDataUrl && imageDataUrl.startsWith('data:image/')) {
+      const commaIdx = imageDataUrl.indexOf(',');
+      if (commaIdx > 0) {
+        const header = imageDataUrl.slice(5, commaIdx);
+        const [rawMime, encoding] = header.split(';');
+        const mimeType = (rawMime || '').toLowerCase();
+        const base64Data = imageDataUrl.slice(commaIdx + 1);
+        if (
+          encoding === 'base64' &&
+          ALLOWED_IMAGE_MIMES.has(mimeType) &&
+          base64Data.length > 0 &&
+          base64Data.length <= 4_000_000
+        ) {
+          inputBlocks.push({
+            type: 'image',
+            mime_type: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+            data: base64Data,
+          });
+        }
+      }
+    }
+
+    const existingAbilitiesSummary = Array.isArray(existingPiece?.abilities)
+      ? existingPiece.abilities
+          .slice(0, 100)
+          .map((a) => `${String(a?.name || '').slice(0, 60)} (${String(a?.type || '')}, ${String(a?.trigger || '')})`)
+          .join(', ')
+      : '';
+    const existingMovementJson = existingPiece?.movement
+      ? JSON.stringify(existingPiece.movement).slice(0, 1000)
+      : '{}';
+
+    const textPrompt =
+      compileMode === 'append' && existingPiece
+        ? `Piece Name: "${name}"
+Mode: APPEND NEW ABILITIES to this existing piece.
+Existing movement: ${existingMovementJson}
+Existing abilities (${Array.isArray(existingPiece.abilities) ? existingPiece.abilities.length : 0}): ${existingAbilitiesSummary}
+
+User's new ability request to ADD:
+"${prompt}"
+
+Return the updated movement (keep existing movement unless the new prompt upgrades/changes it) and return ONLY the newly requested ability/abilities in the "abilities" array (do not duplicate existing ones unless modified).`
+        : `Piece Name: "${name}"
+User's full movement and ability description:
+"${prompt}"
+
+Compile this into a complete custom chess piece specification with ALL requested abilities (no caps, overpowered is welcome!).`;
+
+    inputBlocks.push({ type: 'text', text: textPrompt });
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: SYSTEM_INSTRUCTION,
+      input: inputBlocks,
+      store: false,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: COMPILE_SCHEMA,
+      },
+    });
+
+    const rawOutput = interaction.output_text ? stripJsonFences(interaction.output_text) : '';
+    if (!rawOutput) {
+      res.status(502).json({ error: 'Empty response from AI compiler. Please try rephrasing.' });
+      return;
+    }
+
+    const parsed = JSON.parse(rawOutput) as {
+      symbol?: string;
+      summary?: string;
+      materialValue?: number;
+      movement?: {
+        archetypes?: string[];
+        maxRange?: number;
+        canJump?: boolean;
+        canTeleportEmpty?: boolean;
+        canTeleportCapture?: boolean;
+        ignoreCheck?: boolean;
+        customLeaps?: Array<{ dx: number; dy: number }>;
+      };
+      abilities?: Array<Record<string, unknown>>;
+    };
+
+    const compiledAbilities = (Array.isArray(parsed.abilities) ? parsed.abilities : []).map((ab) => ({
+      ...ab,
+      id: createAbilityId(),
+      cooldown: Math.max(0, Number(ab.cooldown) || 0),
+      maxUses: Math.max(0, Number(ab.maxUses) || 0),
+    }));
+
+    const rawArchetypes = Array.isArray(parsed.movement?.archetypes) ? parsed.movement.archetypes : [];
+    const validArchetypes = rawArchetypes.filter((a) =>
+      ['pawn', 'knight', 'bishop', 'rook', 'queen', 'king'].includes(a),
+    );
+
+    const movement = {
+      archetypes: validArchetypes.length > 0 ? validArchetypes : ['king', 'rook'],
+      maxRange: Math.min(8, Math.max(1, Number(parsed.movement?.maxRange) || 8)),
+      canJump: Boolean(parsed.movement?.canJump),
+      canTeleportEmpty: Boolean(parsed.movement?.canTeleportEmpty),
+      canTeleportCapture: Boolean(parsed.movement?.canTeleportCapture),
+      ignoreCheck: Boolean(parsed.movement?.ignoreCheck),
+      customLeaps: Array.isArray(parsed.movement?.customLeaps)
+        ? parsed.movement.customLeaps
+            .filter((l) => Number.isFinite(l?.dx) && Number.isFinite(l?.dy))
+            .map((l) => ({ dx: Math.round(l.dx), dy: Math.round(l.dy) }))
+        : undefined,
+    };
+
+    res.status(200).json({
+      symbol: (parsed.symbol || name.slice(0, 2)).toUpperCase().slice(0, 2),
+      summary: parsed.summary || `Custom piece ${name} with ${compiledAbilities.length} abilities.`,
+      materialValue: Math.max(1, Math.min(200, Math.round(Number(parsed.materialValue) || 15))),
+      movement,
+      abilities: compiledAbilities,
+    });
+  } catch (err: unknown) {
+    const rawMsg = err instanceof Error ? err.message : 'Failed to compile piece abilities.';
+    const lower = rawMsg.toLowerCase();
+    console.error('[api/pieces/compile] error:', rawMsg);
+    if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
+      res.status(502).json({
+        error: 'The server GEMINI_API_KEY was rejected. Verify it in your deployment environment variables and redeploy.',
+      });
+      return;
+    }
+    if (lower.includes('resource_exhausted') || lower.includes('429')) {
+      res.status(429).json({
+        error: 'Gemini API rate limit or quota reached. Please try again shortly.',
+      });
+      return;
+    }
+    res.status(500).json({ error: rawMsg });
+  }
+}
