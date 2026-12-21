@@ -19,6 +19,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -181,6 +185,72 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
+    function isValidRoomCreate(roomCode) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'code', 'mode', 'status', 'whiteUid', 'whiteName',
+          'blackUid', 'blackName', 'timeControlLabel', 'customCount',
+          'snapshotJson', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'code', 'mode', 'status', 'whiteUid', 'whiteName',
+          'blackUid', 'blackName', 'timeControlLabel', 'customCount',
+          'snapshotJson', 'createdAt', 'updatedAt'
+        ])
+        && d.code == roomCode
+        && isStr(d.mode, 1, 32)
+        && d.status == 'waiting'
+        && d.whiteUid == request.auth.uid
+        && isStr(d.whiteName, 1, 40)
+        && d.blackUid == null
+        && d.blackName == null
+        && isStr(d.timeControlLabel, 1, 40)
+        && d.customCount is number && d.customCount >= 0 && d.customCount <= 200
+        && isStr(d.snapshotJson, 1, 800000)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidRoomJoin() {
+      let d = incoming();
+      let e = existing();
+      return e.blackUid == null
+        && d.whiteUid == e.whiteUid
+        && d.blackUid == request.auth.uid
+        && isStr(d.blackName, 1, 40)
+        && d.status == 'active'
+        && d.code == e.code
+        && d.mode == e.mode
+        && d.createdAt == e.createdAt
+        && d.diff(e).affectedKeys().hasOnly(['blackUid', 'blackName', 'status', 'customCount', 'snapshotJson', 'updatedAt'])
+        && d.customCount is number && d.customCount >= 0 && d.customCount <= 200
+        && isStr(d.snapshotJson, 1, 800000)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidRoomPlayerUpdate() {
+      let d = incoming();
+      let e = existing();
+      return (request.auth.uid == e.whiteUid || request.auth.uid == e.blackUid)
+        && d.code == e.code
+        && d.mode == e.mode
+        && d.createdAt == e.createdAt
+        && d.diff(e).affectedKeys().hasOnly([
+          'whiteUid', 'blackUid', 'whiteName', 'blackName',
+          'status', 'customCount', 'snapshotJson', 'updatedAt'
+        ])
+        && (
+          (d.whiteUid == e.whiteUid && d.blackUid == e.blackUid)
+          || (e.blackUid != null && d.whiteUid == e.blackUid && d.blackUid == e.whiteUid)
+        )
+        && isStr(d.whiteName, 1, 40)
+        && (d.blackName == null || isStr(d.blackName, 1, 40))
+        && d.status in ['waiting', 'active', 'checkmate', 'stalemate', 'draw', 'victory']
+        && d.customCount is number && d.customCount >= 0 && d.customCount <= 200
+        && isStr(d.snapshotJson, 1, 800000)
+        && d.updatedAt == request.time;
+    }
+
     // Public player profile & Elo leaderboard (strictly NO email/PII)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -240,6 +310,21 @@ service cloud.firestore {
           && isValidMatchCreate(userId, matchId);
         allow update, delete: if false;
       }
+    }
+
+    // Real-time multiplayer chess rooms (works on Vercel without WebSockets)
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 30;
+      allow create: if isVerified() && isValidRoomCode(roomCode)
+        && isValidRoomCreate(roomCode);
+      allow update: if isVerified() && isValidRoomCode(roomCode)
+        && (isValidRoomJoin() || isValidRoomPlayerUpdate());
+      allow delete: if isVerified() && isValidRoomCode(roomCode)
+        && request.auth.uid == existing().whiteUid
+        && existing().status == 'waiting';
     }
 
     // Default deny catch-all

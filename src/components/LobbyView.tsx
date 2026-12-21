@@ -305,7 +305,7 @@ export function LobbyView({
               <span
                 className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}
               />
-              {wsConnected ? 'Live' : 'Connecting'}
+              {wsConnected ? 'Live' : 'Sign in'}
             </span>
           </div>
 

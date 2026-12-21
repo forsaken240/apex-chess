@@ -17,7 +17,6 @@ import {
   type GameState,
   type OpponentType,
   type PieceColor,
-  type RoomSnapshot,
   type RoomSummary,
   type SquareCoord,
   type StandardPieceType,
@@ -46,6 +45,23 @@ import {
   type SavedPosition,
   type UserProfile,
 } from './lib/cloudStore';
+import {
+  createFirestoreRoom,
+  joinFirestoreRoom,
+  leaveFirestoreWaitingRoom,
+  listOpenFirestoreRooms,
+  sendFirestoreAbility,
+  sendFirestoreChat,
+  sendFirestoreDrawAccept,
+  sendFirestoreDrawOffer,
+  sendFirestoreDrop,
+  sendFirestoreMove,
+  sendFirestoreRematch,
+  sendFirestoreResign,
+  sendFirestoreTimeout,
+  subscribeFirestoreRoom,
+  type FirestoreRoomSnapshot,
+} from './lib/firestoreRooms';
 import { AccountView } from './components/AccountView';
 import { BoardEditor } from './components/BoardEditor';
 import type { BotArmyPreset } from './components/CustomLoadoutEditor';
@@ -56,24 +72,11 @@ import { PieceForge } from './components/PieceForge';
 const STORAGE_PIECES_KEY = 'apex_chess_custom_pieces_v1';
 const STORAGE_LOADOUT_KEY = 'apex_chess_loadout_v1';
 const STORAGE_NAME_KEY = 'apex_chess_player_name_v1';
-const STORAGE_ID_KEY = 'apex_chess_player_id_v1';
 const STORAGE_THEME_KEY = 'apex_chess_theme_v1';
 
 const STORAGE_POSITIONS_KEY = 'apex_chess_saved_positions_v1';
 
 type View = 'lobby' | 'game' | 'forge' | 'editor' | 'account';
-
-function getOrCreatePlayerId(): string {
-  try {
-    const existing = localStorage.getItem(STORAGE_ID_KEY);
-    if (existing) return existing;
-    const id = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-    localStorage.setItem(STORAGE_ID_KEY, id);
-    return id;
-  } catch {
-    return `p-${Math.random().toString(36).slice(2, 10)}`;
-  }
-}
 
 function loadSavedCustomPieces(): CustomPieceDef[] {
   try {
@@ -143,13 +146,13 @@ export default function App() {
   const [localClocks, setLocalClocks] = useState<{ w: number; b: number }>({ w: 300, b: 300 });
   const [activeCustomFen, setActiveCustomFen] = useState<string | null>(null);
 
-  // WebSocket multiplayer state
-  const wsRef = useRef<WebSocket | null>(null);
-  const [wsConnected, setWsConnected] = useState(false);
+  // Real-time Firestore multiplayer state (works natively on Vercel & AI Studio!)
+  const roomUnsubRef = useRef<(() => void) | null>(null);
+  const timeoutSentRef = useRef<string | null>(null);
   const [openRooms, setOpenRooms] = useState<RoomSummary[]>([]);
-  const [roomSnapshot, setRoomSnapshot] = useState<RoomSnapshot | null>(null);
+  const [roomSnapshot, setRoomSnapshot] = useState<FirestoreRoomSnapshot | null>(null);
+  const [mpClocks, setMpClocks] = useState<{ w: number; b: number }>({ w: 0, b: 0 });
   const [toastError, setToastError] = useState<string | null>(null);
-  const playerIdRef = useRef<string>(getOrCreatePlayerId());
 
   // Auth & Cloud account state
   const [authReady, setAuthReady] = useState(false);
@@ -239,13 +242,15 @@ export default function App() {
           }
           setCloudPositions([...missingPos, ...remotePos].sort((a, b) => b.createdAt - a.createdAt));
 
-          // Load match history & global leaderboard
-          const [hist, board] = await Promise.all([
+          // Load match history, global leaderboard, and open multiplayer rooms
+          const [hist, board, roomsList] = await Promise.all([
             loadMatchHistory(fbUser.uid),
             loadLeaderboard(),
+            listOpenFirestoreRooms(),
           ]);
           setMatchHistory(hist);
           setLeaderboard(board);
+          setOpenRooms(roomsList);
         } catch (err) {
           const msg = parseFirestoreErrorMessage(err);
           setAuthError(msg);
@@ -339,65 +344,85 @@ export default function App() {
     }
   }, [theme]);
 
-  // Connect WebSocket with automatic reconnect
+  // Clean up room listener on unmount
   useEffect(() => {
-    let closed = false;
-    let reconnectTimer: number | null = null;
-
-    const connect = () => {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        setWsConnected(true);
-        ws.send(JSON.stringify({ type: 'lobby:list' }));
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'lobby:list') {
-            setOpenRooms(Array.isArray(msg.rooms) ? msg.rooms : []);
-          } else if (msg.type === 'room:state') {
-            setRoomSnapshot(msg.snapshot as RoomSnapshot);
-            setPlayerRole((msg.role as PieceColor | 'spectator') ?? 'spectator');
-            setOpponentType('multiplayer');
-            setView('game');
-          } else if (msg.type === 'room:clock') {
-            setRoomSnapshot((prev) => (prev ? { ...prev, clocks: msg.clocks } : prev));
-          } else if (msg.type === 'room:error') {
-            showError(String(msg.message || 'Multiplayer error.'));
-          }
-        } catch {
-          // ignore bad frames
-        }
-      };
-
-      ws.onclose = () => {
-        setWsConnected(false);
-        if (!closed) {
-          reconnectTimer = window.setTimeout(connect, 2500);
-        }
-      };
-    };
-
-    connect();
     return () => {
-      closed = true;
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      wsRef.current?.close();
+      roomUnsubRef.current?.();
+      roomUnsubRef.current = null;
     };
-  }, [showError]);
+  }, []);
 
-  const sendWs = useCallback((payload: unknown) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(payload));
-      return true;
+  const refreshRooms = useCallback(() => {
+    if (!user) return;
+    void listOpenFirestoreRooms()
+      .then((list) => setOpenRooms(list))
+      .catch((err) => showError(parseFirestoreErrorMessage(err)));
+  }, [user, showError]);
+
+  const attachRoomSubscription = useCallback(
+    (code: string, uid: string) => {
+      roomUnsubRef.current?.();
+      timeoutSentRef.current = null;
+      roomUnsubRef.current = subscribeFirestoreRoom(
+        code,
+        uid,
+        (snap, role) => {
+          setRoomSnapshot(snap);
+          setMpClocks({ w: Math.max(0, Math.round(snap.clocks.w)), b: Math.max(0, Math.round(snap.clocks.b)) });
+          setPlayerRole(role);
+          setOpponentType('multiplayer');
+          setView('game');
+        },
+        () => {
+          roomUnsubRef.current?.();
+          roomUnsubRef.current = null;
+          setRoomSnapshot(null);
+          showError('Room was closed.');
+          setView('lobby');
+        },
+        (msg) => showError(msg),
+      );
+    },
+    [showError],
+  );
+
+  // Smooth local clock countdown for active Firestore multiplayer matches (zero idle writes!)
+  useEffect(() => {
+    if (view !== 'game' || opponentType !== 'multiplayer' || !roomSnapshot) return;
+    if (roomSnapshot.game.status !== 'active' || roomSnapshot.timeControl.initialSeconds <= 0) {
+      setMpClocks({
+        w: Math.max(0, Math.round(roomSnapshot.clocks.w)),
+        b: Math.max(0, Math.round(roomSnapshot.clocks.b)),
+      });
+      return;
     }
-    showError('Not connected to multiplayer server yet. Please retry.');
-    return false;
-  }, [showError]);
+
+    const update = () => {
+      const elapsed = Math.max(0, (Date.now() - (roomSnapshot.lastTickAt || Date.now())) / 1000);
+      const active = roomSnapshot.game.turn;
+      const nextW = Math.max(0, Math.round(roomSnapshot.clocks.w - (active === 'w' ? elapsed : 0)));
+      const nextB = Math.max(0, Math.round(roomSnapshot.clocks.b - (active === 'b' ? elapsed : 0)));
+      setMpClocks({ w: nextW, b: nextB });
+
+      const activeRemaining = active === 'w' ? nextW : nextB;
+      const flagKey = `${roomSnapshot.code}-${roomSnapshot.game.history.length}-${active}`;
+      if (
+        activeRemaining <= 0 &&
+        user &&
+        playerRole === active &&
+        timeoutSentRef.current !== flagKey
+      ) {
+        timeoutSentRef.current = flagKey;
+        void sendFirestoreTimeout(roomSnapshot.code, user.uid, active).catch(() => {
+          // non-fatal if opponent already moved
+        });
+      }
+    };
+
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [view, opponentType, roomSnapshot, user, playerRole]);
 
   // Local clock countdown for Stockfish & Pass-and-Play
   useEffect(() => {
@@ -524,25 +549,41 @@ export default function App() {
 
   const handleHostFromFen = useCallback(
     (fen: string) => {
+      if (!user) {
+        showError('Sign in with Google under Account to host online rooms.');
+        setView('account');
+        return;
+      }
       const registry = buildRegistryMap();
       const parsed = parseCustomFEN(fen, 'custom', registry);
       if (!parsed.ok) {
         showError(parsed.error);
         return;
       }
-      sendWs({
-        type: 'room:create',
+      matchSessionIdRef.current = `mp-${Date.now().toString(36)}`;
+      recordedMatchKeyRef.current = null;
+      setLastEloChange(null);
+      void createFirestoreRoom({
+        uid: user.uid,
+        playerName: playerName.trim() || 'Player',
+        playerElo: profile?.elo,
         mode: parsed.state.mode,
         timeControl,
-        playerName: playerName.trim() || 'Guest',
-        playerId: playerIdRef.current,
-        playerElo: profile?.elo,
         customPieces,
         loadout: [],
         customFen: fen,
-      });
+      })
+        .then(({ code, snapshot }) => {
+          setRoomSnapshot(snapshot);
+          setMpClocks({ w: snapshot.clocks.w, b: snapshot.clocks.b });
+          setPlayerRole('w');
+          setOpponentType('multiplayer');
+          setView('game');
+          attachRoomSubscription(code, user.uid);
+        })
+        .catch((err) => showError(parseFirestoreErrorMessage(err)));
     },
-    [buildRegistryMap, customPieces, playerName, profile?.elo, sendWs, showError, timeControl],
+    [user, buildRegistryMap, customPieces, playerName, profile?.elo, showError, timeControl, attachRoomSubscription],
   );
 
   const handleLocalStateUpdate = useCallback(
@@ -559,43 +600,71 @@ export default function App() {
   );
 
   const handleCreateRoom = () => {
+    if (!user) {
+      showError('Sign in with Google under Account to host online rooms.');
+      setView('account');
+      return;
+    }
     matchSessionIdRef.current = `mp-${Date.now().toString(36)}`;
     recordedMatchKeyRef.current = null;
     setLastEloChange(null);
-    sendWs({
-      type: 'room:create',
+    void createFirestoreRoom({
+      uid: user.uid,
+      playerName: playerName.trim() || 'Player',
+      playerElo: profile?.elo,
       mode: selectedMode,
       timeControl,
-      playerName: playerName.trim() || 'Guest',
-      playerId: playerIdRef.current,
-      playerElo: profile?.elo,
       customPieces: selectedMode === 'custom' ? customPieces : [],
       loadout: selectedMode === 'custom' ? loadout : [],
-    });
+    })
+      .then(({ code, snapshot }) => {
+        setRoomSnapshot(snapshot);
+        setMpClocks({ w: snapshot.clocks.w, b: snapshot.clocks.b });
+        setPlayerRole('w');
+        setOpponentType('multiplayer');
+        setView('game');
+        attachRoomSubscription(code, user.uid);
+      })
+      .catch((err) => showError(parseFirestoreErrorMessage(err)));
   };
 
   const handleJoinRoom = (code: string) => {
-    matchSessionIdRef.current = `mp-${code.trim().toUpperCase()}-${Date.now().toString(36)}`;
+    if (!user) {
+      showError('Sign in with Google under Account to join online rooms.');
+      setView('account');
+      return;
+    }
+    const cleanCode = code.trim().toUpperCase();
+    matchSessionIdRef.current = `mp-${cleanCode}-${Date.now().toString(36)}`;
     recordedMatchKeyRef.current = null;
     setLastEloChange(null);
-    sendWs({
-      type: 'room:join',
-      code: code.trim().toUpperCase(),
-      playerName: playerName.trim() || 'Guest',
-      playerId: playerIdRef.current,
+    void joinFirestoreRoom({
+      code: cleanCode,
+      uid: user.uid,
+      playerName: playerName.trim() || 'Player',
       playerElo: profile?.elo,
       customPieces,
       loadout,
-    });
+    })
+      .then(({ snapshot, role }) => {
+        setRoomSnapshot(snapshot);
+        setMpClocks({ w: snapshot.clocks.w, b: snapshot.clocks.b });
+        setPlayerRole(role);
+        setOpponentType('multiplayer');
+        setView('game');
+        attachRoomSubscription(cleanCode, user.uid);
+      })
+      .catch((err) => showError(parseFirestoreErrorMessage(err)));
   };
 
   const handleExitGame = () => {
-    if (opponentType === 'multiplayer') {
-      sendWs({ type: 'room:leave' });
-      setRoomSnapshot(null);
-    } else {
-      sendWs({ type: 'lobby:list' });
+    roomUnsubRef.current?.();
+    roomUnsubRef.current = null;
+    if (opponentType === 'multiplayer' && roomSnapshot && user && roomSnapshot.game.status === 'waiting') {
+      void leaveFirestoreWaitingRoom(roomSnapshot.code, user.uid);
     }
+    setRoomSnapshot(null);
+    refreshRooms();
     setLastEloChange(null);
     setView('lobby');
   };
@@ -672,7 +741,7 @@ export default function App() {
   };
 
   const activeGame = opponentType === 'multiplayer' ? roomSnapshot?.game ?? null : localGame;
-  const activeClocks = opponentType === 'multiplayer' ? roomSnapshot?.clocks ?? { w: 0, b: 0 } : localClocks;
+  const activeClocks = opponentType === 'multiplayer' ? mpClocks : localClocks;
   const activeTimeControl = opponentType === 'multiplayer' ? roomSnapshot?.timeControl ?? timeControl : timeControl;
 
   // Record completed match and update Elo in Firestore exactly once per finished game
@@ -794,7 +863,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setView('lobby');
-                sendWs({ type: 'lobby:list' });
+                refreshRooms();
                 window.setTimeout(() => document.getElementById('multiplayer')?.scrollIntoView({ behavior: 'smooth' }), 60);
               }}
               className="hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -854,8 +923,8 @@ export default function App() {
             userElo={profile?.elo}
             isSignedIn={Boolean(user)}
             openRooms={openRooms}
-            wsConnected={wsConnected}
-            onRefreshRooms={() => sendWs({ type: 'lobby:list' })}
+            wsConnected={Boolean(user)}
+            onRefreshRooms={refreshRooms}
             onStartVsStockfish={() => launchLocalMatch(selectedMode, 'stockfish')}
             onStartLocal={() => launchLocalMatch(selectedMode, 'local')}
             onCreateRoom={handleCreateRoom}
@@ -929,18 +998,56 @@ export default function App() {
             theme={theme}
             onChangeTheme={setTheme}
             onLocalStateUpdate={handleLocalStateUpdate}
-            onWsMove={(from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) =>
-              sendWs({ type: 'game:move', from, to, promotion })
-            }
-            onWsDrop={(pieceType: StandardPieceType, to: SquareCoord) =>
-              sendWs({ type: 'game:drop', pieceType, to })
-            }
-            onWsAbility={(req: ActiveAbilityRequest) => sendWs({ type: 'game:ability', req })}
-            onWsResign={() => sendWs({ type: 'game:resign' })}
-            onWsDrawOffer={() => sendWs({ type: 'game:draw_offer' })}
-            onWsDrawAccept={() => sendWs({ type: 'game:draw_accept' })}
-            onWsRematch={() => sendWs({ type: 'game:rematch' })}
-            onWsChat={(text: string) => sendWs({ type: 'game:chat', text })}
+            onWsMove={(from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreMove(roomSnapshot.code, user.uid, from, to, promotion).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsDrop={(pieceType: StandardPieceType, to: SquareCoord) => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreDrop(roomSnapshot.code, user.uid, pieceType, to).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsAbility={(req: ActiveAbilityRequest) => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreAbility(roomSnapshot.code, user.uid, req).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsResign={() => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreResign(roomSnapshot.code, user.uid).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsDrawOffer={() => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreDrawOffer(roomSnapshot.code, user.uid).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsDrawAccept={() => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreDrawAccept(roomSnapshot.code, user.uid).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsRematch={() => {
+              if (!user || !roomSnapshot) return;
+              recordedMatchKeyRef.current = null;
+              setLastEloChange(null);
+              void sendFirestoreRematch(roomSnapshot.code, user.uid).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
+            onWsChat={(text: string) => {
+              if (!user || !roomSnapshot) return;
+              void sendFirestoreChat(roomSnapshot.code, user.uid, playerName, text).catch((err) =>
+                showError(parseFirestoreErrorMessage(err)),
+              );
+            }}
             onLocalResign={() => {
               if (!localGame || localGame.status !== 'active') return;
               const loser = playerRole === 'both' ? localGame.turn : (playerRole as PieceColor);

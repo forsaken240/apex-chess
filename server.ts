@@ -249,16 +249,27 @@ Compile this into a complete custom chess piece specification with ALL requested
 
     inputBlocks.push({ type: 'text', text: textPrompt });
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: inputBlocks,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: COMPILE_SCHEMA,
-      },
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: inputBlocks,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: COMPILE_SCHEMA,
+        },
+      }),
+      new Promise<never>((_resolve, reject) => {
+        timeoutHandle = setTimeout(
+          () => reject(new Error('AI request timed out after 30s. Please try again.')),
+          30_000,
+        );
+      }),
+    ]).finally(() => {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
     });
 
     const trimmedOutput = interaction.output_text?.trim() ?? '';

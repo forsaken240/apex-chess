@@ -151,10 +151,13 @@ export function PieceForge({
     setErrorMsg(null);
     setStatusMsg(null);
 
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 40_000);
     try {
       const res = await fetch('/api/pieces/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           name: name.trim(),
           prompt: abilityPrompt.trim(),
@@ -191,8 +194,13 @@ export function PieceForge({
       setEditingId(created.id);
       setStatusMsg(`Saved "${created.name}" with ${created.abilities.length} executable ability(s). Add more anytime below.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'AI compilation failed.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setErrorMsg('AI piece generation timed out after 40 seconds. Please try again.');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'AI compilation failed.');
+      }
     } finally {
+      window.clearTimeout(abortTimer);
       setIsCompiling(false);
     }
   };
@@ -203,10 +211,13 @@ export function PieceForge({
     setErrorMsg(null);
     setStatusMsg(null);
 
+    const controller = new AbortController();
+    const abortTimer = window.setTimeout(() => controller.abort(), 40_000);
     try {
       const res = await fetch('/api/pieces/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           name: compiledPiece.name,
           prompt: appendPrompt.trim(),
@@ -241,8 +252,13 @@ export function PieceForge({
       setAppendPrompt('');
       setStatusMsg(`Added ${newAbilities.length} new ability(s). Total: ${updated.abilities.length} (no cap!).`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to add ability.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setErrorMsg('Adding ability timed out after 40 seconds. Please try again.');
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to add ability.');
+      }
     } finally {
+      window.clearTimeout(abortTimer);
       setIsAppending(false);
     }
   };

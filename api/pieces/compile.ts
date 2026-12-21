@@ -1,5 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 
+export const config = {
+  maxDuration: 60,
+};
+
 interface ServerlessRequest {
   method?: string;
   body?: unknown;
@@ -146,10 +150,30 @@ function parseBody(raw: unknown): Record<string, unknown> {
       ? (parsed as Record<string, unknown>)
       : {};
   }
+  if (Buffer.isBuffer(raw)) {
+    const parsed = JSON.parse(raw.toString('utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  }
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     return raw as Record<string, unknown>;
   }
   return {};
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('AI request timed out after 30s. Please try again.')), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function stripJsonFences(text: string): string {
@@ -282,17 +306,20 @@ Compile this into a complete custom chess piece specification with ALL requested
 
     inputBlocks.push({ type: 'text', text: textPrompt });
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: inputBlocks,
-      store: false,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: COMPILE_SCHEMA,
-      },
-    });
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: inputBlocks,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: COMPILE_SCHEMA,
+        },
+      }),
+      30_000,
+    );
 
     const rawOutput = interaction.output_text ? stripJsonFences(interaction.output_text) : '';
     if (!rawOutput) {
@@ -353,6 +380,12 @@ Compile this into a complete custom chess piece specification with ALL requested
     const rawMsg = err instanceof Error ? err.message : 'Failed to compile piece abilities.';
     const lower = rawMsg.toLowerCase();
     console.error('[api/pieces/compile] error:', rawMsg);
+    if (lower.includes('timed out')) {
+      res.status(504).json({
+        error: 'AI compilation timed out. Please try again with a shorter description.',
+      });
+      return;
+    }
     if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
       res.status(502).json({
         error: 'The server GEMINI_API_KEY was rejected. Verify it in your deployment environment variables and redeploy.',

@@ -83,6 +83,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "mode", "opponentName", "opponentType", "result", "eloBefore", "eloAfter", "eloDelta", "plies", "createdAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time chess multiplayer room synchronized via Firestore (works on Vercel without WebSockets).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "mode": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["waiting", "active", "checkmate", "stalemate", "draw", "victory"] },
+        "whiteUid": { "type": "string", "maxLength": 128 },
+        "whiteName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "blackUid": { "type": ["string", "null"], "maxLength": 128 },
+        "blackName": { "type": ["string", "null"], "maxLength": 40 },
+        "timeControlLabel": { "type": "string", "maxLength": 40 },
+        "customCount": { "type": "number" },
+        "snapshotJson": { "type": "string", "maxLength": 800000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "mode", "status", "whiteUid", "whiteName", "blackUid", "blackName", "timeControlLabel", "customCount", "snapshotJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -105,6 +125,10 @@
     "/users/{userId}/matches/{matchId}": {
       "schema": { "$ref": "MatchHistoryRecord" },
       "description": "Owner-scoped append-only match history and Elo deltas."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "MultiplayerRoom" },
+      "description": "Live multiplayer chess rooms synchronized over Firestore snapshots."
     }
   }
 }
