@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -10,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -39,6 +41,7 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 
 export interface FirestoreRoomSnapshot extends RoomSnapshot {
   lastTickAt: number;
+  seq: number;
   customFen?: string;
 }
 
@@ -57,6 +60,14 @@ interface RoomDocPayload {
   updatedAt?: unknown;
 }
 
+interface RoomPiecesMetaPayload {
+  piecesJson: string;
+  updatedAt?: unknown;
+}
+
+// In-memory cache of static custom piece definitions per room so moves never re-upload base64 images.
+const roomPiecesCache = new Map<string, Record<string, CustomPieceDef>>();
+
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
@@ -73,8 +84,8 @@ function toMillis(val: unknown): number {
 }
 
 /**
- * Only packs custom pieces referenced by the loadout/FEN into the Firestore
- * room document so documents stay well under the 1MB Firestore limit.
+ * Only packs custom pieces referenced by the loadout/FEN into the room metadata doc
+ * so documents stay compact and well under Firestore's 1MB limit.
  */
 function pickUsedCustomPieces(
   allPieces: CustomPieceDef[],
@@ -99,9 +110,81 @@ function pickUsedCustomPieces(
   return map;
 }
 
-function parseSnapshot(json: string): FirestoreRoomSnapshot {
+/**
+ * Serializes ONLY the lightweight live game state without custom piece artwork blobs.
+ * Static piece definitions live in `rooms/{code}/meta/pieces` and are fetched once.
+ */
+function serializeSlimSnapshot(snap: FirestoreRoomSnapshot): string {
+  const hasSeparateMeta = roomPiecesCache.has(snap.code);
+  const slim: FirestoreRoomSnapshot = {
+    ...snap,
+    chat: snap.chat.slice(-40),
+    game: {
+      ...snap.game,
+      customPieces: hasSeparateMeta ? {} : snap.game.customPieces,
+    },
+  };
+  return JSON.stringify(slim);
+}
+
+function hydrateSnapshot(
+  code: string,
+  json: string,
+  fallbackPieces?: Record<string, CustomPieceDef>,
+): FirestoreRoomSnapshot {
   const parsed = JSON.parse(json) as FirestoreRoomSnapshot;
+  parsed.seq = typeof parsed.seq === 'number' ? parsed.seq : 0;
+  const cached = roomPiecesCache.get(code);
+  const embedded = parsed.game.customPieces;
+  if (cached && Object.keys(cached).length > 0) {
+    parsed.game.customPieces = cached;
+  } else if (embedded && Object.keys(embedded).length > 0) {
+    roomPiecesCache.set(code, embedded);
+  } else if (fallbackPieces && Object.keys(fallbackPieces).length > 0) {
+    parsed.game.customPieces = fallbackPieces;
+  }
   return parsed;
+}
+
+async function saveRoomPiecesMeta(
+  code: string,
+  registry: Record<string, CustomPieceDef>,
+): Promise<boolean> {
+  const count = Object.keys(registry).length;
+  roomPiecesCache.set(code, registry);
+  if (count === 0) return true;
+  const piecesJson = JSON.stringify(registry);
+  if (piecesJson.length > 780000) {
+    throw new Error('Custom pieces in this room are too large to sync. Use smaller piece artwork.');
+  }
+  try {
+    await setDoc(doc(db, 'rooms', code, 'meta', 'pieces'), {
+      piecesJson,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    // Graceful fallback if meta subcollection isn't deployed yet
+    return false;
+  }
+}
+
+async function loadRoomPiecesMeta(code: string): Promise<Record<string, CustomPieceDef>> {
+  try {
+    const snap = await getDoc(doc(db, 'rooms', code, 'meta', 'pieces'));
+    if (!snap.exists()) return roomPiecesCache.get(code) ?? {};
+    const data = snap.data() as RoomPiecesMetaPayload;
+    const parsed = JSON.parse(data.piecesJson) as Record<string, CustomPieceDef>;
+    roomPiecesCache.set(code, parsed);
+    return parsed;
+  } catch {
+    return roomPiecesCache.get(code) ?? {};
+  }
+}
+
+export function clearRoomCache(code?: string): void {
+  if (code) roomPiecesCache.delete(code);
+  else roomPiecesCache.clear();
 }
 
 function deductClock(snap: FirestoreRoomSnapshot, color: PieceColor, now: number): void {
@@ -115,6 +198,164 @@ function applyIncrement(snap: FirestoreRoomSnapshot, color: PieceColor): void {
     snap.clocks[color] += snap.timeControl.incrementSeconds;
   }
 }
+
+function cloneSnapMeta(snap: FirestoreRoomSnapshot): FirestoreRoomSnapshot {
+  return {
+    ...snap,
+    clocks: { ...snap.clocks },
+    players: { w: snap.players.w, b: snap.players.b },
+    chat: [...snap.chat],
+    customLoadouts: {
+      w: [...snap.customLoadouts.w],
+      b: [...snap.customLoadouts.b],
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Instant synchronous optimistic state builders (0ms client latency!)
+// ---------------------------------------------------------------------------
+
+export function buildOptimisticMove(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+  from: SquareCoord,
+  to: SquareCoord,
+  promotion?: StandardPieceType,
+): { ok: true; next: FirestoreRoomSnapshot } | { ok: false; error: string } {
+  if (snap.game.status !== 'active' || snap.game.turn !== role) {
+    return { ok: false, error: 'Not your turn.' };
+  }
+  const res = applyMove(snap.game, from, to, promotion);
+  if (!res.ok) return { ok: false, error: res.error || 'Illegal move.' };
+  const next = cloneSnapMeta(snap);
+  const now = Date.now();
+  deductClock(next, role, now);
+  applyIncrement(next, role);
+  next.game = res.state;
+  next.drawOfferBy = null;
+  next.lastTickAt = now;
+  next.seq = (snap.seq || 0) + 1;
+  return { ok: true, next };
+}
+
+export function buildOptimisticDrop(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+  pieceType: StandardPieceType,
+  to: SquareCoord,
+): { ok: true; next: FirestoreRoomSnapshot } | { ok: false; error: string } {
+  if (snap.game.status !== 'active' || snap.game.turn !== role) {
+    return { ok: false, error: 'Not your turn.' };
+  }
+  const res = applyDrop(snap.game, pieceType, to);
+  if (!res.ok) return { ok: false, error: res.error || 'Illegal drop.' };
+  const next = cloneSnapMeta(snap);
+  const now = Date.now();
+  deductClock(next, role, now);
+  applyIncrement(next, role);
+  next.game = res.state;
+  next.drawOfferBy = null;
+  next.lastTickAt = now;
+  next.seq = (snap.seq || 0) + 1;
+  return { ok: true, next };
+}
+
+export function buildOptimisticAbility(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+  req: ActiveAbilityRequest,
+): { ok: true; next: FirestoreRoomSnapshot } | { ok: false; error: string } {
+  if (snap.game.status !== 'active' || snap.game.turn !== role) {
+    return { ok: false, error: 'Not your turn.' };
+  }
+  const res = applyAbility(snap.game, req);
+  if (!res.ok) return { ok: false, error: res.error || 'Invalid ability.' };
+  const next = cloneSnapMeta(snap);
+  const now = Date.now();
+  deductClock(next, role, now);
+  applyIncrement(next, role);
+  next.game = res.state;
+  next.drawOfferBy = null;
+  next.lastTickAt = now;
+  next.seq = (snap.seq || 0) + 1;
+  return { ok: true, next };
+}
+
+export function buildOptimisticResign(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+): FirestoreRoomSnapshot | null {
+  if (snap.game.status !== 'active') return null;
+  const next = cloneSnapMeta(snap);
+  next.game = {
+    ...snap.game,
+    status: 'victory',
+    winner: enemyOf(role),
+    endReason: `${role === 'w' ? 'White' : 'Black'} resigned.`,
+    effects: [],
+  };
+  next.lastTickAt = Date.now();
+  next.seq = (snap.seq || 0) + 1;
+  return next;
+}
+
+export function buildOptimisticDrawOffer(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+): FirestoreRoomSnapshot | null {
+  if (snap.game.status !== 'active') return null;
+  const next = cloneSnapMeta(snap);
+  next.drawOfferBy = role;
+  next.seq = (snap.seq || 0) + 1;
+  return next;
+}
+
+export function buildOptimisticDrawAccept(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+): FirestoreRoomSnapshot | null {
+  if (snap.game.status !== 'active' || !snap.drawOfferBy || snap.drawOfferBy === role) return null;
+  const next = cloneSnapMeta(snap);
+  next.game = {
+    ...snap.game,
+    status: 'draw',
+    winner: 'draw',
+    endReason: 'Draw by agreement.',
+    effects: [],
+  };
+  next.drawOfferBy = null;
+  next.lastTickAt = Date.now();
+  next.seq = (snap.seq || 0) + 1;
+  return next;
+}
+
+export function buildOptimisticChat(
+  snap: FirestoreRoomSnapshot,
+  role: PieceColor,
+  senderName: string,
+  text: string,
+): FirestoreRoomSnapshot | null {
+  const clean = text.trim().slice(0, 240);
+  if (!clean) return null;
+  const next = cloneSnapMeta(snap);
+  next.chat = [
+    ...snap.chat.slice(-40),
+    {
+      id: nextId('chat'),
+      sender: (senderName.trim() || 'Player').slice(0, 40),
+      color: role,
+      text: clean,
+      timestamp: Date.now(),
+    },
+  ];
+  next.seq = (snap.seq || 0) + 1;
+  return next;
+}
+
+// ---------------------------------------------------------------------------
+// Fast Firestore room operations
+// ---------------------------------------------------------------------------
 
 export async function listOpenFirestoreRooms(): Promise<RoomSummary[]> {
   const path = 'rooms';
@@ -187,12 +428,17 @@ export async function createFirestoreRoom(opts: {
     chat: [],
     customLoadouts: { w: opts.mode === 'custom' ? opts.loadout : [], b: [] },
     lastTickAt: now,
+    seq: 1,
     customFen: opts.customFen,
   };
 
-  const snapshotJson = JSON.stringify(snapshot);
-  if (snapshotJson.length > 780000) {
-    throw new Error('Custom pieces in this room are too large to sync. Try smaller piece artwork.');
+  // Cache static custom piece artwork locally so the room doc itself stays tiny (< 4 KB)
+  const hasCustomPieces = Object.keys(registry).length > 0;
+  roomPiecesCache.set(code, registry);
+  const slimPayload = serializeSlimSnapshot(snapshot);
+  if (slimPayload.length > 780000) {
+    clearRoomCache(code);
+    throw new Error('Room state exceeds size limit. Try smaller piece artwork.');
   }
 
   try {
@@ -206,12 +452,24 @@ export async function createFirestoreRoom(opts: {
       blackName: null,
       timeControlLabel: opts.timeControl.label.slice(0, 40),
       customCount: Object.keys(registry).length,
-      snapshotJson,
+      snapshotJson: slimPayload,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (hasCustomPieces) {
+      const metaSaved = await saveRoomPiecesMeta(code, registry);
+      if (!metaSaved) {
+        // Fallback: embed pieces into room snapshot if meta subdoc write failed
+        roomPiecesCache.delete(code);
+        await updateDoc(doc(db, 'rooms', code), {
+          snapshotJson: JSON.stringify(snapshot),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
     return { code, snapshot };
   } catch (err) {
+    clearRoomCache(code);
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
@@ -232,14 +490,17 @@ export async function joinFirestoreRoom(opts: {
   const cleanName = (opts.playerName.trim() || 'Player').slice(0, 40);
   const roomRef = doc(db, 'rooms', code);
 
+  // Preload static custom piece artwork once before transaction
+  const preloadedPieces = await loadRoomPiecesMeta(code);
+
   try {
-    return await runTransaction(db, async (tx) => {
+    const result = await runTransaction(db, async (tx) => {
       const docSnap = await tx.get(roomRef);
       if (!docSnap.exists()) {
         throw new Error(`Room "${code}" not found.`);
       }
       const data = docSnap.data() as RoomDocPayload;
-      const snapshot = parseSnapshot(data.snapshotJson);
+      const snapshot = hydrateSnapshot(code, data.snapshotJson, preloadedPieces);
 
       if (data.whiteUid === opts.uid) {
         if (snapshot.players.w) {
@@ -247,7 +508,7 @@ export async function joinFirestoreRoom(opts: {
           snapshot.players.w.name = cleanName;
           if (opts.playerElo !== undefined) snapshot.players.w.elo = opts.playerElo;
         }
-        return { snapshot, role: 'w' as const };
+        return { snapshot, role: 'w' as const, updatedRegistry: null as Record<string, CustomPieceDef> | null };
       }
 
       if (data.blackUid === opts.uid) {
@@ -256,7 +517,7 @@ export async function joinFirestoreRoom(opts: {
           snapshot.players.b.name = cleanName;
           if (opts.playerElo !== undefined) snapshot.players.b.elo = opts.playerElo;
         }
-        return { snapshot, role: 'b' as const };
+        return { snapshot, role: 'b' as const, updatedRegistry: null as Record<string, CustomPieceDef> | null };
       }
 
       if (data.blackUid === null) {
@@ -268,11 +529,19 @@ export async function joinFirestoreRoom(opts: {
           elo: opts.playerElo,
         };
 
-        const registry: Record<string, CustomPieceDef> = { ...(snapshot.game.customPieces || {}) };
+        const registry: Record<string, CustomPieceDef> = {
+          ...preloadedPieces,
+          ...(snapshot.game.customPieces || {}),
+        };
+        let registryDirty = false;
+
         if (snapshot.customFen) {
           const used = pickUsedCustomPieces(opts.customPieces, [], snapshot.customFen);
           for (const [id, def] of Object.entries(used)) {
-            if (!registry[id]) registry[id] = def;
+            if (!registry[id]) {
+              registry[id] = def;
+              registryDirty = true;
+            }
           }
           snapshot.game.customPieces = registry;
           snapshot.game.status = 'active';
@@ -280,6 +549,7 @@ export async function joinFirestoreRoom(opts: {
           const used = pickUsedCustomPieces(opts.customPieces, opts.loadout);
           for (const [id, def] of Object.entries(used)) {
             registry[id] = def;
+            registryDirty = true;
           }
           const mirrored = opts.loadout.map((s) => ({
             square: mirrorSquareForBlack(s.square),
@@ -297,6 +567,7 @@ export async function joinFirestoreRoom(opts: {
 
         snapshot.game.effects = [];
         snapshot.lastTickAt = now;
+        snapshot.seq = (snapshot.seq || 0) + 1;
         snapshot.chat = [
           ...snapshot.chat.slice(-40),
           {
@@ -308,7 +579,7 @@ export async function joinFirestoreRoom(opts: {
           },
         ];
 
-        const snapshotJson = JSON.stringify(snapshot);
+        const snapshotJson = serializeSlimSnapshot(snapshot);
         if (snapshotJson.length > 780000) {
           throw new Error('Combined custom piece images exceed room size limit. Use smaller artwork.');
         }
@@ -322,13 +593,30 @@ export async function joinFirestoreRoom(opts: {
           updatedAt: serverTimestamp(),
         });
 
-        return { snapshot, role: 'b' as const };
+        return {
+          snapshot,
+          role: 'b' as const,
+          updatedRegistry: registryDirty ? registry : null,
+        };
       }
 
-      return { snapshot, role: 'spectator' as const };
+      return { snapshot, role: 'spectator' as const, updatedRegistry: null as Record<string, CustomPieceDef> | null };
     });
+
+    if (result.updatedRegistry) {
+      await saveRoomPiecesMeta(code, result.updatedRegistry);
+    } else if (Object.keys(preloadedPieces).length > 0) {
+      roomPiecesCache.set(code, preloadedPieces);
+    }
+
+    return { snapshot: result.snapshot, role: result.role };
   } catch (err) {
-    if (err instanceof Error && (err.message.includes('not found') || err.message.includes('Invalid room code') || err.message.includes('size limit'))) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('not found') ||
+        err.message.includes('Invalid room code') ||
+        err.message.includes('size limit'))
+    ) {
       throw err;
     }
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -343,8 +631,30 @@ export function subscribeFirestoreRoom(
   onError: (msg: string) => void,
 ): Unsubscribe {
   const roomRef = doc(db, 'rooms', code);
-  return onSnapshot(
+  const metaRef = doc(db, 'rooms', code, 'meta', 'pieces');
+  let lastCustomCount = -1;
+
+  // Listen to static piece meta once (and only re-hydrate when Black adds new custom pieces on join)
+  const unsubMeta = onSnapshot(
+    metaRef,
+    (metaSnap) => {
+      if (!metaSnap.exists()) return;
+      try {
+        const data = metaSnap.data() as RoomPiecesMetaPayload;
+        const parsed = JSON.parse(data.piecesJson) as Record<string, CustomPieceDef>;
+        roomPiecesCache.set(code, parsed);
+      } catch {
+        // non-fatal
+      }
+    },
+    () => {
+      // non-fatal fallback to embedded pieces
+    },
+  );
+
+  const unsubRoom = onSnapshot(
     roomRef,
+    { includeMetadataChanges: false },
     (docSnap) => {
       if (!docSnap.exists()) {
         onClosed();
@@ -352,9 +662,23 @@ export function subscribeFirestoreRoom(
       }
       try {
         const data = docSnap.data() as RoomDocPayload;
-        const snapshot = parseSnapshot(data.snapshotJson);
         const role: PieceColor | 'spectator' =
           data.whiteUid === uid ? 'w' : data.blackUid === uid ? 'b' : 'spectator';
+        const snapshot = hydrateSnapshot(code, data.snapshotJson);
+
+        // If customCount grew and cache doesn't match yet, fetch meta cleanly once
+        if (data.customCount > 0 && data.customCount !== lastCustomCount) {
+          lastCustomCount = data.customCount;
+          const cachedCount = Object.keys(roomPiecesCache.get(code) ?? {}).length;
+          if (cachedCount < data.customCount) {
+            void loadRoomPiecesMeta(code).then((pieces) => {
+              if (Object.keys(pieces).length > 0) {
+                onState({ ...snapshot, game: { ...snapshot.game, customPieces: pieces } }, role);
+              }
+            });
+          }
+        }
+
         onState(snapshot, role);
       } catch (err) {
         onError(err instanceof Error ? err.message : 'Failed to parse room state.');
@@ -364,44 +688,96 @@ export function subscribeFirestoreRoom(
       onError(err.message);
     },
   );
+
+  return () => {
+    unsubRoom();
+    unsubMeta();
+  };
 }
 
-async function mutateRoom(
+/**
+ * Fast direct `updateDoc` commit (single network round-trip — NO extra transaction read!).
+ * Used for moves, drops, abilities, draw offers, resign, chat, and timeout.
+ */
+export async function commitFirestoreSnapshot(
   code: string,
-  uid: string,
-  mutator: (data: RoomDocPayload, snap: FirestoreRoomSnapshot, role: PieceColor) => {
-    nextSnap: FirestoreRoomSnapshot;
-    swapSeats?: boolean;
-  } | null,
+  nextSnap: FirestoreRoomSnapshot,
 ): Promise<void> {
   const path = `rooms/${code}`;
+  const snapshotJson = serializeSlimSnapshot(nextSnap);
+  if (snapshotJson.length > 780000) {
+    throw new Error('Room payload limit reached.');
+  }
+  const cachedPieces = roomPiecesCache.get(code);
+  const customCount = cachedPieces
+    ? Object.keys(cachedPieces).length
+    : Object.keys(nextSnap.game.customPieces || {}).length;
+
+  try {
+    await updateDoc(doc(db, 'rooms', code), {
+      status: nextSnap.game.status,
+      customCount,
+      snapshotJson,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function sendFirestoreRematch(code: string, uid: string): Promise<void> {
+  const path = `rooms/${code}`;
   const roomRef = doc(db, 'rooms', code);
+  const preloadedPieces = await loadRoomPiecesMeta(code);
+
   try {
     await runTransaction(db, async (tx) => {
       const docSnap = await tx.get(roomRef);
       if (!docSnap.exists()) throw new Error('Room closed.');
       const data = docSnap.data() as RoomDocPayload;
-      const role: PieceColor | null =
-        data.whiteUid === uid ? 'w' : data.blackUid === uid ? 'b' : null;
-      if (!role) return;
+      if (data.whiteUid !== uid && data.blackUid !== uid) return;
 
-      const snap = parseSnapshot(data.snapshotJson);
-      const outcome = mutator(data, snap, role);
-      if (!outcome) return;
+      const snap = hydrateSnapshot(code, data.snapshotJson, preloadedPieces);
+      if (snap.game.status === 'active' || snap.game.status === 'waiting') return;
 
-      const { nextSnap, swapSeats } = outcome;
-      const snapshotJson = JSON.stringify(nextSnap);
-      if (snapshotJson.length > 780000) {
-        throw new Error('Room payload limit reached.');
+      const prevW = snap.players.w;
+      const prevB = snap.players.b;
+      snap.players.w = prevB;
+      snap.players.b = prevW;
+
+      const prevWL = snap.customLoadouts.w;
+      const prevBL = snap.customLoadouts.b;
+      const nextWL = prevBL.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }));
+      const nextBL = prevWL.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }));
+      snap.customLoadouts = { w: nextWL, b: nextBL };
+
+      const registry = { ...preloadedPieces, ...(snap.game.customPieces || {}) };
+      if (snap.customFen) {
+        const parsed = parseCustomFEN(snap.customFen, snap.mode, registry);
+        snap.game = parsed.ok
+          ? parsed.state
+          : createInitialGameState(snap.mode, { customPieces: registry });
+      } else {
+        snap.game = createInitialGameState(snap.mode, {
+          customPieces: registry,
+          whiteLoadout: nextWL,
+          blackLoadout: nextBL,
+        });
       }
+      snap.game.effects = [];
+      snap.clocks = { w: snap.timeControl.initialSeconds, b: snap.timeControl.initialSeconds };
+      snap.drawOfferBy = null;
+      snap.lastTickAt = Date.now();
+      snap.seq = (snap.seq || 0) + 1;
 
+      const snapshotJson = serializeSlimSnapshot(snap);
       const updateFields: Record<string, unknown> = {
-        status: nextSnap.game.status,
-        customCount: Object.keys(nextSnap.game.customPieces || {}).length,
+        status: snap.game.status,
+        customCount: Object.keys(registry).length,
         snapshotJson,
         updatedAt: serverTimestamp(),
       };
-      if (swapSeats && data.blackUid) {
+      if (data.blackUid) {
         updateFields.whiteUid = data.blackUid;
         updateFields.blackUid = data.whiteUid;
         updateFields.whiteName = data.blackName || 'White';
@@ -414,174 +790,36 @@ async function mutateRoom(
   }
 }
 
-export function sendFirestoreMove(
+export async function sendFirestoreTimeout(
   code: string,
-  uid: string,
-  from: SquareCoord,
-  to: SquareCoord,
-  promotion?: StandardPieceType,
-): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active' || snap.game.turn !== role) return null;
-    const now = Date.now();
-    deductClock(snap, role, now);
-    const res = applyMove(snap.game, from, to, promotion);
-    if (!res.ok) throw new Error(res.error || 'Illegal move.');
-    applyIncrement(snap, role);
-    snap.game = res.state;
-    snap.drawOfferBy = null;
-    snap.lastTickAt = now;
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreDrop(
-  code: string,
-  uid: string,
-  pieceType: StandardPieceType,
-  to: SquareCoord,
-): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active' || snap.game.turn !== role) return null;
-    const now = Date.now();
-    deductClock(snap, role, now);
-    const res = applyDrop(snap.game, pieceType, to);
-    if (!res.ok) throw new Error(res.error || 'Illegal drop.');
-    applyIncrement(snap, role);
-    snap.game = res.state;
-    snap.drawOfferBy = null;
-    snap.lastTickAt = now;
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreAbility(
-  code: string,
-  uid: string,
-  req: ActiveAbilityRequest,
-): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active' || snap.game.turn !== role) return null;
-    const now = Date.now();
-    deductClock(snap, role, now);
-    const res = applyAbility(snap.game, req);
-    if (!res.ok) throw new Error(res.error || 'Invalid ability.');
-    applyIncrement(snap, role);
-    snap.game = res.state;
-    snap.drawOfferBy = null;
-    snap.lastTickAt = now;
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreResign(code: string, uid: string): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active') return null;
-    snap.game.status = 'victory';
-    snap.game.winner = enemyOf(role);
-    snap.game.endReason = `${role === 'w' ? 'White' : 'Black'} resigned.`;
-    snap.lastTickAt = Date.now();
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreDrawOffer(code: string, uid: string): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active') return null;
-    snap.drawOfferBy = role;
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreDrawAccept(code: string, uid: string): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    if (snap.game.status !== 'active' || !snap.drawOfferBy || snap.drawOfferBy === role) return null;
-    snap.game.status = 'draw';
-    snap.game.winner = 'draw';
-    snap.game.endReason = 'Draw by agreement.';
-    snap.drawOfferBy = null;
-    snap.lastTickAt = Date.now();
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreRematch(code: string, uid: string): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap) => {
-    if (snap.game.status === 'active' || snap.game.status === 'waiting') return null;
-    const prevW = snap.players.w;
-    const prevB = snap.players.b;
-    snap.players.w = prevB;
-    snap.players.b = prevW;
-
-    const prevWL = snap.customLoadouts.w;
-    const prevBL = snap.customLoadouts.b;
-    const nextWL = prevBL.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }));
-    const nextBL = prevWL.map((s) => ({ square: mirrorSquareForBlack(s.square), customId: s.customId }));
-    snap.customLoadouts = { w: nextWL, b: nextBL };
-
-    const registry = snap.game.customPieces || {};
-    if (snap.customFen) {
-      const parsed = parseCustomFEN(snap.customFen, snap.mode, registry);
-      snap.game = parsed.ok
-        ? parsed.state
-        : createInitialGameState(snap.mode, { customPieces: registry });
-    } else {
-      snap.game = createInitialGameState(snap.mode, {
-        customPieces: registry,
-        whiteLoadout: nextWL,
-        blackLoadout: nextBL,
-      });
-    }
-    snap.game.effects = [];
-    snap.clocks = { w: snap.timeControl.initialSeconds, b: snap.timeControl.initialSeconds };
-    snap.drawOfferBy = null;
-    snap.lastTickAt = Date.now();
-    return { nextSnap: snap, swapSeats: true };
-  });
-}
-
-export function sendFirestoreChat(
-  code: string,
-  uid: string,
-  senderName: string,
-  text: string,
-): Promise<void> {
-  const clean = text.trim().slice(0, 240);
-  if (!clean) return Promise.resolve();
-  return mutateRoom(code, uid, (_data, snap, role) => {
-    snap.chat = [
-      ...snap.chat.slice(-40),
-      {
-        id: nextId('chat'),
-        sender: (senderName.trim() || 'Player').slice(0, 40),
-        color: role,
-        text: clean,
-        timestamp: Date.now(),
-      },
-    ];
-    return { nextSnap: snap };
-  });
-}
-
-export function sendFirestoreTimeout(
-  code: string,
-  uid: string,
+  snap: FirestoreRoomSnapshot,
   flaggedColor: PieceColor,
 ): Promise<void> {
-  return mutateRoom(code, uid, (_data, snap) => {
-    if (snap.game.status !== 'active' || snap.game.turn !== flaggedColor) return null;
-    snap.clocks[flaggedColor] = 0;
-    snap.game.status = 'victory';
-    snap.game.winner = enemyOf(flaggedColor);
-    snap.game.endReason = `${flaggedColor === 'w' ? 'White' : 'Black'} ran out of time.`;
-    snap.lastTickAt = Date.now();
-    return { nextSnap: snap };
-  });
+  if (snap.game.status !== 'active' || snap.game.turn !== flaggedColor) return;
+  const next = cloneSnapMeta(snap);
+  next.clocks[flaggedColor] = 0;
+  next.game = {
+    ...snap.game,
+    status: 'victory',
+    winner: enemyOf(flaggedColor),
+    endReason: `${flaggedColor === 'w' ? 'White' : 'Black'} ran out of time.`,
+    effects: [],
+  };
+  next.lastTickAt = Date.now();
+  next.seq = (snap.seq || 0) + 1;
+  await commitFirestoreSnapshot(code, next);
 }
 
 export async function leaveFirestoreWaitingRoom(code: string, uid: string): Promise<void> {
   const roomRef = doc(db, 'rooms', code);
+  clearRoomCache(code);
   try {
+    // Delete meta/pieces first while parent room doc still exists for participant rule check
+    try {
+      await deleteDoc(doc(db, 'rooms', code, 'meta', 'pieces'));
+    } catch {
+      // ignore if meta doc wasn't created or already gone
+    }
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(roomRef);
       if (!snap.exists()) return;
@@ -591,7 +829,6 @@ export async function leaveFirestoreWaitingRoom(code: string, uid: string): Prom
       }
     });
   } catch {
-    // Non-fatal cleanup
     try {
       await deleteDoc(roomRef);
     } catch {

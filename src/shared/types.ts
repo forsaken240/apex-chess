@@ -371,10 +371,53 @@ export type BoardTheme = 'walnut' | 'emerald' | 'slate' | 'maple';
 
 export type PieceSetStyle = 'classic' | 'modern' | 'obsidian' | 'royal' | 'alpha';
 
+export type PieceImageSlot =
+  | 'wk' | 'wq' | 'wr' | 'wb' | 'wn' | 'wp'
+  | 'bk' | 'bq' | 'br' | 'bb' | 'bn' | 'bp';
+
+export type CustomPieceSetImages = Partial<Record<PieceImageSlot, string>>;
+
+export interface CustomPieceSetDef {
+  id: string;
+  name: string;
+  description: string;
+  /** Compressed square data URLs (128x128 WebP/JPEG) keyed by wk..bp */
+  images: CustomPieceSetImages;
+  /** Fallback built-in SVG style for any slot left blank */
+  fallbackStyle: PieceSetStyle;
+  /** When true, missing Black slots reuse White images with a dark rim/tint */
+  autoMirrorColors?: boolean;
+  authorName?: string;
+  authorId?: string;
+  createdAt: number;
+  isCustomSet?: true;
+}
+
+export interface WorkshopPieceItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  piece: CustomPieceDef;
+  likes: number;
+  downloads: number;
+  createdAt: number;
+}
+
+export interface WorkshopPieceSetItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  pieceSet: CustomPieceSetDef;
+  likes: number;
+  downloads: number;
+  createdAt: number;
+}
+
 export type CustomPieceFrame = 'circle' | 'shield' | 'square';
 
 export interface UserPreferences {
-  pieceSet: PieceSetStyle;
+  /** Built-in PieceSetStyle OR "custom:<setId>" for user-uploaded/Workshop piece sets */
+  pieceSet: PieceSetStyle | string;
   boardTheme: BoardTheme;
   customFrame: CustomPieceFrame;
   showCoordinates: boolean;

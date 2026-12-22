@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Grid3X3, Play, User as UserIcon, Users, Wand2 } from 'lucide-react';
+import { Grid3X3, Play, Store, User as UserIcon, Wand2 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { createInitialGameState, enemyOf, parseCustomFEN } from './shared/chessEngine';
 import {
@@ -14,6 +14,7 @@ import {
   type BoardTheme,
   type ChessMode,
   type CustomPieceDef,
+  type CustomPieceSetDef,
   type CustomSlotAssignment,
   type GameState,
   type OpponentType,
@@ -49,22 +50,29 @@ import {
   type UserProfile,
 } from './lib/cloudStore';
 import {
+  buildOptimisticAbility,
+  buildOptimisticChat,
+  buildOptimisticDrawAccept,
+  buildOptimisticDrawOffer,
+  buildOptimisticDrop,
+  buildOptimisticMove,
+  buildOptimisticResign,
+  clearRoomCache,
+  commitFirestoreSnapshot,
   createFirestoreRoom,
   joinFirestoreRoom,
   leaveFirestoreWaitingRoom,
   listOpenFirestoreRooms,
-  sendFirestoreAbility,
-  sendFirestoreChat,
-  sendFirestoreDrawAccept,
-  sendFirestoreDrawOffer,
-  sendFirestoreDrop,
-  sendFirestoreMove,
   sendFirestoreRematch,
-  sendFirestoreResign,
   sendFirestoreTimeout,
   subscribeFirestoreRoom,
   type FirestoreRoomSnapshot,
 } from './lib/firestoreRooms';
+import {
+  deleteUserCustomPieceSet,
+  loadUserCustomPieceSets,
+  saveUserCustomPieceSet,
+} from './lib/workshopStore';
 import { AccountView } from './components/AccountView';
 import { BoardEditor } from './components/BoardEditor';
 import { PieceAppearanceProvider } from './components/ChessPieces';
@@ -72,8 +80,10 @@ import type { BotArmyPreset } from './components/CustomLoadoutEditor';
 import { GameView } from './components/GameView';
 import { LobbyView } from './components/LobbyView';
 import { PieceForge } from './components/PieceForge';
+import { WorkshopView } from './components/WorkshopView';
 
 const STORAGE_PIECES_KEY = 'apex_chess_custom_pieces_v1';
+const STORAGE_CUSTOM_SETS_KEY = 'apex_chess_custom_sets_v1';
 const STORAGE_LOADOUT_KEY = 'apex_chess_loadout_v1';
 const STORAGE_NAME_KEY = 'apex_chess_player_name_v1';
 const STORAGE_THEME_KEY = 'apex_chess_theme_v1';
@@ -111,7 +121,21 @@ function loadSavedPreferences(): UserPreferences {
   }
 }
 
-type View = 'lobby' | 'game' | 'forge' | 'editor' | 'account';
+type View = 'lobby' | 'game' | 'forge' | 'editor' | 'workshop' | 'account';
+
+function loadSavedCustomPieceSets(): CustomPieceSetDef[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_CUSTOM_SETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (s): s is CustomPieceSetDef => Boolean(s?.id && s?.name && s?.images && typeof s.images === 'object'),
+    );
+  } catch {
+    return [];
+  }
+}
 
 function loadSavedCustomPieces(): CustomPieceDef[] {
   try {
@@ -162,6 +186,8 @@ export default function App() {
   const [botPreset, setBotPreset] = useState<BotArmyPreset>('mirror');
 
   const [customPieces, setCustomPieces] = useState<CustomPieceDef[]>(loadSavedCustomPieces);
+  const [customPieceSets, setCustomPieceSets] = useState<CustomPieceSetDef[]>(loadSavedCustomPieceSets);
+  const [sharePieceDraft, setSharePieceDraft] = useState<CustomPieceDef | null>(null);
   const [loadout, setLoadout] = useState<CustomSlotAssignment[]>(loadSavedLoadout);
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
@@ -193,6 +219,8 @@ export default function App() {
 
   // Real-time Firestore multiplayer state (works natively on Vercel & AI Studio!)
   const roomUnsubRef = useRef<(() => void) | null>(null);
+  const roomSnapshotRef = useRef<FirestoreRoomSnapshot | null>(null);
+  const pendingSeqRef = useRef<number>(0);
   const timeoutSentRef = useRef<string | null>(null);
   const [openRooms, setOpenRooms] = useState<RoomSummary[]>([]);
   const [roomSnapshot, setRoomSnapshot] = useState<FirestoreRoomSnapshot | null>(null);
@@ -267,6 +295,21 @@ export default function App() {
             if (!STARTER_CUSTOM_PIECES.some((sp) => sp.id === id)) mergedPieces.push(p);
           }
           setCustomPieces(mergedPieces);
+
+          // Load cloud custom piece sets and upload any local-only sets
+          try {
+            const cloudSets = await loadUserCustomPieceSets(fbUser.uid);
+            const cloudSetIds = new Set(cloudSets.map((s) => s.id));
+            const localSets = loadSavedCustomPieceSets();
+            const missingSets = localSets.filter((s) => !cloudSetIds.has(s.id));
+            for (const ls of missingSets) {
+              await saveUserCustomPieceSet(fbUser.uid, ls);
+            }
+            const mergedSets = [...missingSets, ...cloudSets].sort((a, b) => b.createdAt - a.createdAt);
+            setCustomPieceSets(mergedSets);
+          } catch {
+            // Non-fatal if customPieceSets rules aren't deployed yet
+          }
 
           // Load cloud saved FEN positions and migrate local-only positions
           const remotePos = await loadSavedPositionsFromCloud(fbUser.uid);
@@ -367,6 +410,14 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_CUSTOM_SETS_KEY, JSON.stringify(customPieceSets));
+    } catch {
+      // ignore storage quota
+    }
+  }, [customPieceSets]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_LOADOUT_KEY, JSON.stringify(loadout));
     } catch {
       // ignore
@@ -391,11 +442,17 @@ export default function App() {
     }
   }, [preferences]);
 
+  // Keep latest room snapshot ref in sync for zero-latency optimistic updates
+  useEffect(() => {
+    roomSnapshotRef.current = roomSnapshot;
+  }, [roomSnapshot]);
+
   // Clean up room listener on unmount
   useEffect(() => {
     return () => {
       roomUnsubRef.current?.();
       roomUnsubRef.current = null;
+      clearRoomCache();
     };
   }, []);
 
@@ -410,10 +467,19 @@ export default function App() {
     (code: string, uid: string) => {
       roomUnsubRef.current?.();
       timeoutSentRef.current = null;
+      pendingSeqRef.current = 0;
       roomUnsubRef.current = subscribeFirestoreRoom(
         code,
         uid,
         (snap, role) => {
+          // Ignore stale snapshots older than an in-flight optimistic write to stop flicker
+          if (pendingSeqRef.current > 0 && (snap.seq || 0) < pendingSeqRef.current) {
+            return;
+          }
+          if ((snap.seq || 0) >= pendingSeqRef.current) {
+            pendingSeqRef.current = 0;
+          }
+          roomSnapshotRef.current = snap;
           setRoomSnapshot(snap);
           setMpClocks({ w: Math.max(0, Math.round(snap.clocks.w)), b: Math.max(0, Math.round(snap.clocks.b)) });
           setPlayerRole(role);
@@ -423,12 +489,41 @@ export default function App() {
         () => {
           roomUnsubRef.current?.();
           roomUnsubRef.current = null;
+          clearRoomCache(code);
+          roomSnapshotRef.current = null;
+          pendingSeqRef.current = 0;
           setRoomSnapshot(null);
           showError('Room was closed.');
           setView('lobby');
         },
         (msg) => showError(msg),
       );
+    },
+    [showError],
+  );
+
+  // Instant 0ms optimistic commit with rollback on failure
+  const applyOptimisticRoomAction = useCallback(
+    (nextSnap: FirestoreRoomSnapshot) => {
+      const prev = roomSnapshotRef.current;
+      if (!prev) return;
+      pendingSeqRef.current = nextSnap.seq;
+      roomSnapshotRef.current = nextSnap;
+      setRoomSnapshot(nextSnap);
+      setMpClocks({
+        w: Math.max(0, Math.round(nextSnap.clocks.w)),
+        b: Math.max(0, Math.round(nextSnap.clocks.b)),
+      });
+      void commitFirestoreSnapshot(prev.code, nextSnap).catch((err) => {
+        pendingSeqRef.current = 0;
+        roomSnapshotRef.current = prev;
+        setRoomSnapshot(prev);
+        setMpClocks({
+          w: Math.max(0, Math.round(prev.clocks.w)),
+          b: Math.max(0, Math.round(prev.clocks.b)),
+        });
+        showError(parseFirestoreErrorMessage(err));
+      });
     },
     [showError],
   );
@@ -460,7 +555,7 @@ export default function App() {
         timeoutSentRef.current !== flagKey
       ) {
         timeoutSentRef.current = flagKey;
-        void sendFirestoreTimeout(roomSnapshot.code, user.uid, active).catch(() => {
+        void sendFirestoreTimeout(roomSnapshot.code, roomSnapshot, active).catch(() => {
           // non-fatal if opponent already moved
         });
       }
@@ -709,7 +804,11 @@ export default function App() {
     roomUnsubRef.current = null;
     if (opponentType === 'multiplayer' && roomSnapshot && user && roomSnapshot.game.status === 'waiting') {
       void leaveFirestoreWaitingRoom(roomSnapshot.code, user.uid);
+    } else if (roomSnapshot) {
+      clearRoomCache(roomSnapshot.code);
     }
+    roomSnapshotRef.current = null;
+    pendingSeqRef.current = 0;
     setRoomSnapshot(null);
     refreshRooms();
     setLastEloChange(null);
@@ -774,6 +873,43 @@ export default function App() {
         showError(parseFirestoreErrorMessage(err)),
       );
     }
+  };
+
+  const handleSaveCustomPieceSet = (setDef: CustomPieceSetDef, equip = false) => {
+    setCustomPieceSets((prev) => {
+      const idx = prev.findIndex((s) => s.id === setDef.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = setDef;
+        return copy;
+      }
+      return [setDef, ...prev];
+    });
+    if (equip) {
+      updatePreferences({ pieceSet: `custom:${setDef.id}` });
+    }
+    if (user) {
+      void saveUserCustomPieceSet(user.uid, setDef).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleDeleteCustomPieceSet = (setId: string) => {
+    setCustomPieceSets((prev) => prev.filter((s) => s.id !== setId));
+    if (preferences.pieceSet === `custom:${setId}`) {
+      updatePreferences({ pieceSet: 'classic' });
+    }
+    if (user) {
+      void deleteUserCustomPieceSet(user.uid, setId).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleSharePieceToWorkshop = (piece: CustomPieceDef) => {
+    setSharePieceDraft(piece);
+    setView('workshop');
   };
 
   const handlePlayCustomFromForge = (pieceId?: string) => {
@@ -867,6 +1003,7 @@ export default function App() {
     <PieceAppearanceProvider
       pieceSet={preferences.pieceSet}
       customFrame={preferences.customFrame}
+      customPieceSets={customPieceSets}
     >
     <div className={`min-h-[100dvh] bg-[#13171D] text-[#ECEAE4] flex flex-col ${view !== 'game' ? 'pb-[68px] md:pb-0' : ''}`}>
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
@@ -909,6 +1046,15 @@ export default function App() {
               }`}
             >
               Piece Forge
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('workshop')}
+              className={`hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'workshop' ? 'text-[#D4A04B]' : ''
+              }`}
+            >
+              Workshop
             </button>
             <button
               type="button"
@@ -998,6 +1144,26 @@ export default function App() {
             onDeletePiece={handleDeletePiece}
             onImportPieces={handleImportPieces}
             onPlayCustomNow={handlePlayCustomFromForge}
+            onShareToWorkshop={handleSharePieceToWorkshop}
+          />
+        )}
+
+        {view === 'workshop' && (
+          <WorkshopView
+            user={user}
+            playerName={playerName}
+            customPieces={customPieces}
+            customPieceSets={customPieceSets}
+            boardTheme={theme}
+            activePieceSet={preferences.pieceSet}
+            initialSharePiece={sharePieceDraft}
+            onClearInitialSharePiece={() => setSharePieceDraft(null)}
+            onSaveCustomPieceSet={handleSaveCustomPieceSet}
+            onDeleteCustomPieceSet={handleDeleteCustomPieceSet}
+            onEquipPieceSet={(setId) => updatePreferences({ pieceSet: `custom:${setId}` })}
+            onInstallWorkshopPiece={handleSavePiece}
+            onOpenAccount={() => setView('account')}
+            onError={showError}
           />
         )}
 
@@ -1029,6 +1195,7 @@ export default function App() {
             authError={authError}
             preferences={preferences}
             sampleCustomPiece={customPieces[0]}
+            customPieceSets={customPieceSets}
             onUpdatePreferences={updatePreferences}
             onSignIn={handleGoogleSignIn}
             onSignOut={handleSignOut}
@@ -1061,54 +1228,67 @@ export default function App() {
             onChangeTheme={setTheme}
             onLocalStateUpdate={handleLocalStateUpdate}
             onWsMove={(from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreMove(roomSnapshot.code, user.uid, from, to, promotion).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const res = buildOptimisticMove(snap, playerRole, from, to, promotion);
+              if (!res.ok) {
+                showError(res.error);
+                return;
+              }
+              applyOptimisticRoomAction(res.next);
             }}
             onWsDrop={(pieceType: StandardPieceType, to: SquareCoord) => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreDrop(roomSnapshot.code, user.uid, pieceType, to).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const res = buildOptimisticDrop(snap, playerRole, pieceType, to);
+              if (!res.ok) {
+                showError(res.error);
+                return;
+              }
+              applyOptimisticRoomAction(res.next);
             }}
             onWsAbility={(req: ActiveAbilityRequest) => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreAbility(roomSnapshot.code, user.uid, req).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const res = buildOptimisticAbility(snap, playerRole, req);
+              if (!res.ok) {
+                showError(res.error);
+                return;
+              }
+              applyOptimisticRoomAction(res.next);
             }}
             onWsResign={() => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreResign(roomSnapshot.code, user.uid).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const next = buildOptimisticResign(snap, playerRole);
+              if (next) applyOptimisticRoomAction(next);
             }}
             onWsDrawOffer={() => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreDrawOffer(roomSnapshot.code, user.uid).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const next = buildOptimisticDrawOffer(snap, playerRole);
+              if (next) applyOptimisticRoomAction(next);
             }}
             onWsDrawAccept={() => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreDrawAccept(roomSnapshot.code, user.uid).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const next = buildOptimisticDrawAccept(snap, playerRole);
+              if (next) applyOptimisticRoomAction(next);
             }}
             onWsRematch={() => {
               if (!user || !roomSnapshot) return;
               recordedMatchKeyRef.current = null;
+              pendingSeqRef.current = 0;
               setLastEloChange(null);
               void sendFirestoreRematch(roomSnapshot.code, user.uid).catch((err) =>
                 showError(parseFirestoreErrorMessage(err)),
               );
             }}
             onWsChat={(text: string) => {
-              if (!user || !roomSnapshot) return;
-              void sendFirestoreChat(roomSnapshot.code, user.uid, playerName, text).catch((err) =>
-                showError(parseFirestoreErrorMessage(err)),
-              );
+              const snap = roomSnapshotRef.current;
+              if (!user || !snap || (playerRole !== 'w' && playerRole !== 'b')) return;
+              const next = buildOptimisticChat(snap, playerRole, playerName, text);
+              if (next) applyOptimisticRoomAction(next);
             }}
             onLocalResign={() => {
               if (!localGame || localGame.status !== 'active') return;
@@ -1181,18 +1361,13 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setView('lobby');
-                refreshRooms();
-                window.setTimeout(
-                  () => document.getElementById('multiplayer')?.scrollIntoView({ behavior: 'smooth' }),
-                  60,
-                );
-              }}
-              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#9AA3B2] cursor-pointer transition-colors"
+              onClick={() => setView('workshop')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                view === 'workshop' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
+              }`}
             >
-              <Users className="w-4 h-4" />
-              <span>Online</span>
+              <Store className="w-4 h-4" />
+              <span>Workshop</span>
             </button>
             <button
               type="button"

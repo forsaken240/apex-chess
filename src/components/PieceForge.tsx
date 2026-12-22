@@ -5,6 +5,7 @@ import {
   Loader2,
   Plus,
   RotateCcw,
+  Share2,
   Trash2,
   Upload,
   Wand2,
@@ -20,6 +21,7 @@ interface PieceForgeProps {
   onDeletePiece: (id: string) => void;
   onImportPieces: (imported: CustomPieceDef[]) => void;
   onPlayCustomNow: (pieceId?: string) => void;
+  onShareToWorkshop?: (piece: CustomPieceDef) => void;
 }
 
 const EXAMPLE_PROMPTS = [
@@ -84,6 +86,7 @@ export function PieceForge({
   onDeletePiece,
   onImportPieces,
   onPlayCustomNow,
+  onShareToWorkshop,
 }: PieceForgeProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -688,6 +691,17 @@ export function PieceForge({
                   Edit / Add Abilities
                 </button>
                 <div className="flex items-center gap-3">
+                  {onShareToWorkshop && (
+                    <button
+                      type="button"
+                      onClick={() => onShareToWorkshop(p)}
+                      className="font-medium text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
+                      title="Share to Workshop"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      Share
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onPlayCustomNow(p.id)}

@@ -16,6 +16,7 @@ import {
   CHESS_MODES,
   type BoardTheme,
   type CustomPieceDef,
+  type CustomPieceSetDef,
   type StandardPieceType,
   type UserPreferences,
 } from '../shared/types';
@@ -40,6 +41,7 @@ interface AccountViewProps {
   authError: string | null;
   preferences: UserPreferences;
   sampleCustomPiece?: CustomPieceDef;
+  customPieceSets?: CustomPieceSetDef[];
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -113,6 +115,7 @@ export function AccountView({
   authError,
   preferences,
   sampleCustomPiece,
+  customPieceSets = [],
   onUpdatePreferences,
   onSignIn,
   onSignOut,
@@ -275,6 +278,53 @@ export function AccountView({
                     </button>
                   );
                 })}
+
+                {customPieceSets.map((set) => {
+                  const prefKey = `custom:${set.id}`;
+                  const selected = preferences.pieceSet === prefKey;
+                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  return (
+                    <button
+                      key={set.id}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ pieceSet: prefKey })}
+                      className={`text-left p-4 rounded-lg border transition-colors cursor-pointer space-y-3 ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#ECEAE4] truncate">{set.name}</p>
+                          <p className="text-xs text-[#9AA3B2] mt-0.5 truncate">
+                            {set.description || `${Object.keys(set.images).length}/12 custom models`}
+                          </p>
+                        </div>
+                        {selected && <Check className="w-4 h-4 text-[#D4A04B] shrink-0 mt-0.5" />}
+                      </div>
+
+                      <div className="grid grid-cols-6 rounded overflow-hidden border border-black/30">
+                        {PREVIEW_PIECE_ORDER.map((pt, idx) => (
+                          <div
+                            key={`${set.id}-${pt}`}
+                            className="aspect-square flex items-center justify-center p-0.5"
+                            style={{
+                              backgroundColor: idx % 2 === 0 ? activeBoard.light : activeBoard.dark,
+                            }}
+                          >
+                            <StandardPieceSvg
+                              type={pt}
+                              color={idx < 3 ? 'w' : 'b'}
+                              className="w-full h-full"
+                              customSetOverride={set}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
@@ -414,8 +464,11 @@ export function AccountView({
           <aside className="lg:col-span-4 order-first lg:order-last lg:sticky lg:top-24 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">Live preview</h2>
-              <span className="text-xs text-[#9AA3B2]">
-                {PIECE_SETS.find((p) => p.id === preferences.pieceSet)?.label}
+              <span className="text-xs text-[#9AA3B2] truncate max-w-[160px]">
+                {PIECE_SETS.find((p) => p.id === preferences.pieceSet)?.label ??
+                  (typeof preferences.pieceSet === 'string' && preferences.pieceSet.startsWith('custom:')
+                    ? customPieceSets.find((s) => s.id === preferences.pieceSet.slice(7))?.name ?? 'Custom Set'
+                    : 'Custom Set')}
               </span>
             </div>
 

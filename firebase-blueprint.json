@@ -103,6 +103,73 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["code", "mode", "status", "whiteUid", "whiteName", "blackUid", "blackName", "timeControlLabel", "customCount", "snapshotJson", "createdAt", "updatedAt"]
+    },
+    "RoomPiecesMeta": {
+      "title": "RoomPiecesMeta",
+      "description": "Static custom piece registry cached once per multiplayer room so moves stay compact.",
+      "type": "object",
+      "properties": {
+        "piecesJson": { "type": "string", "minLength": 2, "maxLength": 800000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["piecesJson", "updatedAt"]
+    },
+    "CustomPieceSetRecord": {
+      "title": "CustomPieceSetRecord",
+      "description": "Owner-scoped custom chess piece set containing up to 12 compressed slot images.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 300 },
+        "images": { "type": "object" },
+        "fallbackStyle": { "type": "string", "enum": ["classic", "modern", "obsidian", "royal", "alpha"] },
+        "autoMirrorColors": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "description", "images", "fallbackStyle", "autoMirrorColors", "createdAt", "updatedAt"]
+    },
+    "WorkshopPieceRecord": {
+      "title": "WorkshopPieceRecord",
+      "description": "Community-shared custom chess piece in the Workshop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "materialValue": { "type": "number" },
+        "movement": { "type": "object" },
+        "abilities": { "type": "array" },
+        "likes": { "type": "number" },
+        "downloads": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "name", "symbol", "imageUrl", "summary", "materialValue", "movement", "abilities", "likes", "downloads", "createdAt"]
+    },
+    "WorkshopPieceSetRecord": {
+      "title": "WorkshopPieceSetRecord",
+      "description": "Community-shared custom chess piece set in the Workshop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 300 },
+        "images": { "type": "object" },
+        "fallbackStyle": { "type": "string", "enum": ["classic", "modern", "obsidian", "royal", "alpha"] },
+        "autoMirrorColors": { "type": "boolean" },
+        "likes": { "type": "number" },
+        "downloads": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "name", "description", "images", "fallbackStyle", "autoMirrorColors", "likes", "downloads", "createdAt"]
     }
   },
   "firestore": {
@@ -126,9 +193,25 @@
       "schema": { "$ref": "MatchHistoryRecord" },
       "description": "Owner-scoped append-only match history and Elo deltas."
     },
+    "/users/{userId}/customPieceSets/{setId}": {
+      "schema": { "$ref": "CustomPieceSetRecord" },
+      "description": "Owner-scoped custom piece set definitions with uploaded images."
+    },
     "/rooms/{roomCode}": {
       "schema": { "$ref": "MultiplayerRoom" },
       "description": "Live multiplayer chess rooms synchronized over Firestore snapshots."
+    },
+    "/rooms/{roomCode}/meta/{docId}": {
+      "schema": { "$ref": "RoomPiecesMeta" },
+      "description": "Static custom piece artwork cached once per room."
+    },
+    "/workshopPieces/{itemId}": {
+      "schema": { "$ref": "WorkshopPieceRecord" },
+      "description": "Publicly browseable community-shared custom chess pieces."
+    },
+    "/workshopPieceSets/{setId}": {
+      "schema": { "$ref": "WorkshopPieceSetRecord" },
+      "description": "Publicly browseable community-shared custom piece sets."
     }
   }
 }

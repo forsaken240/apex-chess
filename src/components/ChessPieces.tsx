@@ -4,7 +4,9 @@ import type {
   BoardPiece,
   CustomPieceDef,
   CustomPieceFrame,
+  CustomPieceSetDef,
   PieceColor,
+  PieceImageSlot,
   PieceSetStyle,
   StandardPieceType,
 } from '../shared/types';
@@ -31,22 +33,30 @@ export const CUSTOM_FRAME_OPTIONS: Array<{
 ];
 
 interface PieceAppearanceValue {
-  pieceSet: PieceSetStyle;
+  pieceSet: PieceSetStyle | string;
   customFrame: CustomPieceFrame;
+  customPieceSets: CustomPieceSetDef[];
 }
 
 const PieceAppearanceContext = createContext<PieceAppearanceValue>({
   pieceSet: 'classic',
   customFrame: 'circle',
+  customPieceSets: [],
 });
 
 export function PieceAppearanceProvider({
   pieceSet,
   customFrame,
+  customPieceSets = [],
   children,
-}: PieceAppearanceValue & { children: ReactNode }) {
+}: {
+  pieceSet: PieceSetStyle | string;
+  customFrame: CustomPieceFrame;
+  customPieceSets?: CustomPieceSetDef[];
+  children: ReactNode;
+}) {
   return (
-    <PieceAppearanceContext.Provider value={{ pieceSet, customFrame }}>
+    <PieceAppearanceContext.Provider value={{ pieceSet, customFrame, customPieceSets }}>
       {children}
     </PieceAppearanceContext.Provider>
   );
@@ -250,14 +260,52 @@ export function StandardPieceSvg({
   color,
   className = 'w-full h-full',
   styleOverride,
+  customSetOverride,
 }: {
   type: StandardPieceType;
   color: PieceColor;
   className?: string;
-  styleOverride?: PieceSetStyle;
+  styleOverride?: PieceSetStyle | string;
+  customSetOverride?: CustomPieceSetDef;
 }) {
   const ctx = usePieceAppearance();
-  const activeStyle = styleOverride ?? ctx.pieceSet;
+  const rawStyle = styleOverride ?? ctx.pieceSet;
+
+  // Resolve user-uploaded / Workshop custom piece set (via override or "custom:<id>")
+  const resolvedCustomSet =
+    customSetOverride ??
+    (typeof rawStyle === 'string' && rawStyle.startsWith('custom:')
+      ? ctx.customPieceSets.find((s) => s.id === rawStyle.slice(7))
+      : undefined);
+
+  if (resolvedCustomSet) {
+    const slot = `${color}${type}` as PieceImageSlot;
+    const mirrorSlot = `w${type}` as PieceImageSlot;
+    const directImg = resolvedCustomSet.images[slot];
+    const mirroredImg =
+      !directImg && color === 'b' && resolvedCustomSet.autoMirrorColors
+        ? resolvedCustomSet.images[mirrorSlot]
+        : undefined;
+    const finalImg = directImg || mirroredImg;
+
+    if (finalImg) {
+      return (
+        <img
+          src={finalImg}
+          alt={`${color === 'w' ? 'White' : 'Black'} ${type.toUpperCase()}`}
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className={`${className} object-contain select-none pointer-events-none ${
+            mirroredImg ? 'brightness-[0.38] contrast-125 drop-shadow-[0_0_2px_rgba(212,160,75,0.9)]' : 'drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]'
+          }`}
+        />
+      );
+    }
+  }
+
+  const activeStyle: PieceSetStyle = resolvedCustomSet
+    ? resolvedCustomSet.fallbackStyle
+    : (rawStyle as PieceSetStyle);
 
   if (activeStyle === 'alpha') {
     const bg = color === 'w' ? '#F5F0E4' : '#181D24';

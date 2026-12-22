@@ -251,6 +251,108 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isRoomParticipant(roomCode) {
+      let room = get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+      return isVerified() && (request.auth.uid == room.whiteUid || request.auth.uid == room.blackUid);
+    }
+
+    function isValidRoomPiecesMeta() {
+      let d = incoming();
+      return d.keys().hasAll(['piecesJson', 'updatedAt'])
+        && d.keys().hasOnly(['piecesJson', 'updatedAt'])
+        && isStr(d.piecesJson, 2, 800000)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCustomPieceSetFields(d) {
+      return isStr(d.name, 1, 50)
+        && isStr(d.description, 0, 300)
+        && d.images is map && d.images.size() <= 12
+        && d.fallbackStyle in ['classic', 'modern', 'obsidian', 'royal', 'alpha']
+        && d.autoMirrorColors is bool;
+    }
+
+    function isValidCustomPieceSetCreate(userId, setId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'ownerId', 'name', 'description', 'images',
+          'fallbackStyle', 'autoMirrorColors', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'images',
+          'fallbackStyle', 'autoMirrorColors', 'createdAt', 'updatedAt'
+        ])
+        && d.id == setId
+        && d.ownerId == userId
+        && isValidCustomPieceSetFields(d)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCustomPieceSetUpdate() {
+      let d = incoming();
+      let e = existing();
+      return d.diff(e).affectedKeys().hasOnly([
+          'name', 'description', 'images', 'fallbackStyle', 'autoMirrorColors', 'updatedAt'
+        ])
+        && d.id == e.id
+        && d.ownerId == e.ownerId
+        && d.createdAt == e.createdAt
+        && isValidCustomPieceSetFields(d)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidWorkshopStatBump() {
+      let d = incoming();
+      let e = existing();
+      return (
+          d.diff(e).affectedKeys().hasOnly(['likes'])
+          && d.likes is number && d.likes == e.likes + 1
+        ) || (
+          d.diff(e).affectedKeys().hasOnly(['downloads'])
+          && d.downloads is number && d.downloads == e.downloads + 1
+        );
+    }
+
+    function isValidWorkshopPieceCreate(itemId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'authorId', 'authorName', 'name', 'symbol', 'imageUrl', 'summary',
+          'materialValue', 'movement', 'abilities', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'name', 'symbol', 'imageUrl', 'summary',
+          'materialValue', 'movement', 'abilities', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.id == itemId
+        && d.authorId == request.auth.uid
+        && isStr(d.authorName, 1, 40)
+        && isValidCustomPieceFields(d)
+        && d.likes == 0
+        && d.downloads == 0
+        && d.createdAt == request.time;
+    }
+
+    function isValidWorkshopPieceSetCreate(setId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'authorId', 'authorName', 'name', 'description', 'images',
+          'fallbackStyle', 'autoMirrorColors', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'name', 'description', 'images',
+          'fallbackStyle', 'autoMirrorColors', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.id == setId
+        && d.authorId == request.auth.uid
+        && isStr(d.authorName, 1, 40)
+        && isValidCustomPieceSetFields(d)
+        && d.images.size() >= 1
+        && d.likes == 0
+        && d.downloads == 0
+        && d.createdAt == request.time;
+    }
+
     // Public player profile & Elo leaderboard (strictly NO email/PII)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -284,6 +386,20 @@ service cloud.firestore {
         allow update: if isVerified() && isOwner(userId) && isValidId(pieceId)
           && isValidCustomPieceUpdate();
         allow delete: if isVerified() && isOwner(userId) && isValidId(pieceId);
+      }
+
+      // Owner-scoped custom piece sets (uploaded models)
+      match /customPieceSets/{setId} {
+        allow get: if isOwner(userId) && isValidId(setId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 50;
+        allow create: if isVerified() && isOwner(userId) && isValidId(setId)
+          && isValidCustomPieceSetCreate(userId, setId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(setId)
+          && isValidCustomPieceSetUpdate();
+        allow delete: if isVerified() && isOwner(userId) && isValidId(setId);
       }
 
       // Owner-scoped saved FEN positions
@@ -325,6 +441,47 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidRoomCode(roomCode)
         && request.auth.uid == existing().whiteUid
         && existing().status == 'waiting';
+
+      // Cached static custom piece artwork for low-lag moves
+      match /meta/{docId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomCode) && docId == 'pieces';
+        allow list: if false;
+        allow create, update: if isValidRoomCode(roomCode) && docId == 'pieces'
+          && isRoomParticipant(roomCode)
+          && isValidRoomPiecesMeta();
+        allow delete: if isValidRoomCode(roomCode) && docId == 'pieces'
+          && isVerified()
+          && request.auth.uid == get(/databases/$(database)/documents/rooms/$(roomCode)).data.whiteUid
+          && get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'waiting';
+      }
+    }
+
+    // Community Workshop: shared custom chess pieces
+    match /workshopPieces/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId);
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50;
+      allow create: if isVerified() && isValidId(itemId)
+        && isValidWorkshopPieceCreate(itemId);
+      allow update: if isVerified() && isValidId(itemId)
+        && isValidWorkshopStatBump();
+      allow delete: if isVerified() && isValidId(itemId)
+        && existing().authorId == request.auth.uid;
+    }
+
+    // Community Workshop: shared custom piece sets
+    match /workshopPieceSets/{setId} {
+      allow get: if isSignedIn() && isValidId(setId);
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50;
+      allow create: if isVerified() && isValidId(setId)
+        && isValidWorkshopPieceSetCreate(setId);
+      allow update: if isVerified() && isValidId(setId)
+        && isValidWorkshopStatBump();
+      allow delete: if isVerified() && isValidId(setId)
+        && existing().authorId == request.auth.uid;
     }
 
     // Default deny catch-all

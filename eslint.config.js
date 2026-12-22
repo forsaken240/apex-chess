@@ -5,12 +5,7 @@ export default [
     ignores: ['dist/**/*', 'node_modules/**/*', 'public/**/*'],
   },
   {
+    ...firebaseRulesPlugin.configs['flat/recommended'],
     files: ['firestore.rules'],
-    plugins: {
-      '@firebase/security-rules': firebaseRulesPlugin,
-    },
-    rules: {
-      ...firebaseRulesPlugin.configs['flat/recommended'].rules,
-    },
   },
 ];
