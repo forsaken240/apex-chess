@@ -11,6 +11,7 @@
         "elo": { "type": "number", "description": "Overall Elo rating (100-4000, starts at 1200)." },
         "eloStandard": { "type": "number", "description": "Standard & classic variant Elo rating (100-4000)." },
         "eloCustom": { "type": "number", "description": "Custom Mode Elo rating (100-4000)." },
+        "modeElos": { "type": "object", "description": "Independent Elo ratings per game mode (10 modes, 100-4000)." },
         "wins": { "type": "number" },
         "losses": { "type": "number" },
         "draws": { "type": "number" },

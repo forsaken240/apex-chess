@@ -30,6 +30,7 @@ interface LobbyViewProps {
   playerName: string;
   onChangePlayerName: (name: string) => void;
   userElo?: number;
+  modeElos?: Partial<Record<ChessMode, number>>;
   isSignedIn?: boolean;
   openRooms: RoomSummary[];
   wsConnected: boolean;
@@ -64,6 +65,7 @@ export function LobbyView({
   playerName,
   onChangePlayerName,
   userElo,
+  modeElos,
   isSignedIn = false,
   openRooms,
   wsConnected,
@@ -174,6 +176,11 @@ export function LobbyView({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold truncate">{m.name}</span>
+                  {isSignedIn && modeElos?.[m.id] !== undefined && (
+                    <span className="text-[11px] font-mono text-[#D4A04B] tabular-nums shrink-0">
+                      {modeElos[m.id]}
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-[#9AA3B2] mt-1 line-clamp-2 leading-snug">
                   {m.rulesSummary}
@@ -314,13 +321,13 @@ export function LobbyView({
               <label htmlFor="player-name-input" className="text-[#9AA3B2]">
                 Your display name
               </label>
-              {isSignedIn && userElo !== undefined ? (
+              {isSignedIn && (modeElos?.[selectedMode] ?? userElo) !== undefined ? (
                 <button
                   type="button"
                   onClick={onOpenAccount}
                   className="font-mono font-semibold text-[#D4A04B] hover:text-[#E5B869] tabular-nums cursor-pointer"
                 >
-                  {userElo} Elo
+                  {activeMode.shortName}: {modeElos?.[selectedMode] ?? userElo} Elo
                 </button>
               ) : onOpenAccount ? (
                 <button

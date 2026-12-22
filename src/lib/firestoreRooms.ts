@@ -23,6 +23,7 @@ import {
   nextId,
   parseCustomFEN,
 } from '../shared/chessEngine';
+import { annotateLastMove } from '../shared/moveJudgments';
 import { mirrorSquareForBlack } from '../shared/starterPieces';
 import type {
   ActiveAbilityRequest,
@@ -232,7 +233,7 @@ export function buildOptimisticMove(
   const now = Date.now();
   deductClock(next, role, now);
   applyIncrement(next, role);
-  next.game = res.state;
+  next.game = annotateLastMove(snap.game, res.state, role, to);
   next.drawOfferBy = null;
   next.lastTickAt = now;
   next.seq = (snap.seq || 0) + 1;
@@ -254,7 +255,7 @@ export function buildOptimisticDrop(
   const now = Date.now();
   deductClock(next, role, now);
   applyIncrement(next, role);
-  next.game = res.state;
+  next.game = annotateLastMove(snap.game, res.state, role, to);
   next.drawOfferBy = null;
   next.lastTickAt = now;
   next.seq = (snap.seq || 0) + 1;
@@ -275,7 +276,7 @@ export function buildOptimisticAbility(
   const now = Date.now();
   deductClock(next, role, now);
   applyIncrement(next, role);
-  next.game = res.state;
+  next.game = annotateLastMove(snap.game, res.state, role, req.target ?? req.piecePos);
   next.drawOfferBy = null;
   next.lastTickAt = now;
   next.seq = (snap.seq || 0) + 1;

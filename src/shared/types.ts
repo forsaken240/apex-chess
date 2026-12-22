@@ -270,6 +270,18 @@ export interface CastlingRights {
   bQRookFile: number;
 }
 
+export type MoveJudgmentKind =
+  | 'brilliant'
+  | 'great'
+  | 'best'
+  | 'excellent'
+  | 'good'
+  | 'book'
+  | 'inaccuracy'
+  | 'mistake'
+  | 'miss'
+  | 'blunder';
+
 export interface MoveRecord {
   ply: number;
   color: PieceColor;
@@ -280,6 +292,9 @@ export interface MoveRecord {
   capturedName?: string;
   specialTag?: string;
   abilityName?: string;
+  judgment?: MoveJudgmentKind;
+  judgmentNote?: string;
+  evalAfterCp?: number;
 }
 
 export type EffectKind =
@@ -413,6 +428,8 @@ export interface WorkshopPieceSetItem {
   createdAt: number;
 }
 
+export type ModeEloMap = Record<ChessMode, number>;
+
 export type CustomPieceFrame = 'circle' | 'shield' | 'square';
 
 export interface UserPreferences {
@@ -423,6 +440,8 @@ export interface UserPreferences {
   showCoordinates: boolean;
   showTileEffects: boolean;
   soundEnabled: boolean;
+  premovesEnabled?: boolean;
+  showMoveJudgments?: boolean;
 }
 
 export interface PlayerInfo {

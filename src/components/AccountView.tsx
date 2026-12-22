@@ -15,11 +15,13 @@ import type { User } from 'firebase/auth';
 import {
   CHESS_MODES,
   type BoardTheme,
+  type ChessMode,
   type CustomPieceDef,
   type CustomPieceSetDef,
   type StandardPieceType,
   type UserPreferences,
 } from '../shared/types';
+import { getModeElo } from '../lib/elo';
 import type { MatchHistoryRecord, UserProfile } from '../lib/cloudStore';
 import { BOARD_THEMES } from './ChessBoard';
 import {
@@ -124,6 +126,7 @@ export function AccountView({
   onOpenForge,
 }: AccountViewProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'settings'>('profile');
+  const [leaderboardMode, setLeaderboardMode] = useState<'overall' | ChessMode>('overall');
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
   const [editingName, setEditingName] = useState(false);
   const [savingName, setSavingName] = useState(false);
@@ -441,6 +444,18 @@ export function AccountView({
                   onChange={(next) => onUpdatePreferences({ showTileEffects: next })}
                 />
                 <ToggleRow
+                  label="Enable premoves"
+                  description="Queue your next move during the opponent's turn online or vs Stockfish."
+                  checked={preferences.premovesEnabled ?? true}
+                  onChange={(next) => onUpdatePreferences({ premovesEnabled: next })}
+                />
+                <ToggleRow
+                  label="Show move judgments"
+                  description="Display Brilliant, Great, Best, Book, Inaccuracy, Mistake, Miss, and Blunder badges."
+                  checked={preferences.showMoveJudgments ?? true}
+                  onChange={(next) => onUpdatePreferences({ showMoveJudgments: next })}
+                />
+                <ToggleRow
                   label="Sound effects"
                   description="Play move, capture, check, and ability audio cues during matches."
                   checked={preferences.soundEnabled}
@@ -747,6 +762,45 @@ export function AccountView({
             </div>
           </div>
 
+          {/* Per-Mode Elo Ratings Grid (all 10 game modes) */}
+          <section className="space-y-3">
+            <div className="flex items-baseline justify-between pb-2.5 border-b border-white/10">
+              <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Ratings by game mode</h2>
+              <span className="text-xs text-[#9AA3B2]">Each mode tracks its own Elo rating</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+              {CHESS_MODES.map((m) => {
+                const rating = getModeElo(profile, m.id);
+                const maxModeElo = Math.max(...CHESS_MODES.map((cm) => getModeElo(profile, cm.id)));
+                const isBest = rating === maxModeElo && rating > 1200;
+                return (
+                  <div
+                    key={m.id}
+                    className={`rounded-lg border p-3.5 space-y-1 ${
+                      isBest
+                        ? 'bg-[#26211A] border-[#D4A04B]/70'
+                        : 'bg-[#1B212A] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-medium text-[#CFD5DF] truncate">{m.name}</span>
+                      {isBest && (
+                        <span className="text-[10px] font-mono text-[#D4A04B] shrink-0">Peak</span>
+                      )}
+                    </div>
+                    <p
+                      className={`font-mono text-xl font-semibold tabular-nums ${
+                        isBest ? 'text-[#D4A04B]' : 'text-[#ECEAE4]'
+                      }`}
+                    >
+                      {rating}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
           {/* Match History & Leaderboard Split */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Match History */}
@@ -808,19 +862,34 @@ export function AccountView({
 
             {/* Leaderboard */}
             <section className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between pb-2.5 border-b border-white/10">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
                 <h2 className="font-display text-2xl font-semibold text-[#ECEAE4] flex items-center gap-2">
                   <Trophy className="w-5 h-5 text-[#D4A04B]" />
                   Leaderboard
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => void onRefreshLeaderboard()}
-                  className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  Refresh
-                </button>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Leaderboard mode"
+                    value={leaderboardMode}
+                    onChange={(e) => setLeaderboardMode(e.target.value as 'overall' | ChessMode)}
+                    className="px-2 py-1 text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                  >
+                    <option value="overall">Overall</option>
+                    {CHESS_MODES.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.shortName}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void onRefreshLeaderboard()}
+                    className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
+                    title="Refresh leaderboard"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               <div className="divide-y divide-white/8 bg-[#1B212A] border border-white/10 rounded-lg overflow-hidden">
@@ -829,37 +898,45 @@ export function AccountView({
                     No ranked players yet.
                   </p>
                 ) : (
-                  leaderboard.map((row, idx) => {
-                    const isMe = row.uid === profile.uid;
-                    return (
-                      <div
-                        key={row.uid}
-                        className={`px-4 py-2.5 flex items-center justify-between gap-3 text-xs ${
-                          isMe ? 'bg-[#D4A04B]/10' : ''
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="font-mono text-[#9AA3B2] w-5 text-right tabular-nums shrink-0">
-                            {idx + 1}.
-                          </span>
-                          <span
-                            className={`truncate font-medium ${
-                              isMe ? 'text-[#D4A04B]' : 'text-[#ECEAE4]'
-                            }`}
-                          >
-                            {row.displayName}
-                            {isMe ? ' (You)' : ''}
-                          </span>
+                  [...leaderboard]
+                    .sort((a, b) =>
+                      leaderboardMode === 'overall'
+                        ? b.elo - a.elo
+                        : getModeElo(b, leaderboardMode) - getModeElo(a, leaderboardMode),
+                    )
+                    .map((row, idx) => {
+                      const isMe = row.uid === profile.uid;
+                      const score =
+                        leaderboardMode === 'overall' ? row.elo : getModeElo(row, leaderboardMode);
+                      return (
+                        <div
+                          key={row.uid}
+                          className={`px-4 py-2.5 flex items-center justify-between gap-3 text-xs ${
+                            isMe ? 'bg-[#D4A04B]/10' : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="font-mono text-[#9AA3B2] w-5 text-right tabular-nums shrink-0">
+                              {idx + 1}.
+                            </span>
+                            <span
+                              className={`truncate font-medium ${
+                                isMe ? 'text-[#D4A04B]' : 'text-[#ECEAE4]'
+                              }`}
+                            >
+                              {row.displayName}
+                              {isMe ? ' (You)' : ''}
+                            </span>
+                          </div>
+                          <div className="text-right font-mono tabular-nums shrink-0">
+                            <span className="text-sm font-semibold text-[#ECEAE4]">{score}</span>
+                            <span className="text-[11px] text-[#6E7887] ml-2">
+                              {row.wins}W/{row.losses}L
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right font-mono tabular-nums shrink-0">
-                          <span className="text-sm font-semibold text-[#ECEAE4]">{row.elo}</span>
-                          <span className="text-[11px] text-[#6E7887] ml-2">
-                            {row.wins}W/{row.losses}L
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })
+                      );
+                    })
                 )}
               </div>
             </section>

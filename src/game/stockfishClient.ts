@@ -16,6 +16,7 @@ export class StockfishClient {
   private pendingReadyResolvers: Array<() => void> = [];
   private activeSearchResolve: ((res: StockfishMoveResult) => void) | null = null;
   private activeEval: StockfishEval | null = null;
+  private activeSideToMove: 'w' | 'b' = 'w';
   private searchTimer: number | null = null;
   private evalListener: ((ev: StockfishEval) => void) | null = null;
 
@@ -50,15 +51,16 @@ export class StockfishClient {
           return;
         }
 
-        // Parse live evaluation info
+        // Parse live evaluation info (UCI reports scores from the side-to-move perspective)
         if (line.startsWith('info ') && line.includes(' score ')) {
           const mateMatch = line.match(/score mate (-?\d+)/);
           const cpMatch = line.match(/score cp (-?\d+)/);
+          const sign = this.activeSideToMove === 'b' ? -1 : 1;
           if (mateMatch) {
-            this.activeEval = { type: 'mate', value: parseInt(mateMatch[1], 10) };
+            this.activeEval = { type: 'mate', value: parseInt(mateMatch[1], 10) * sign };
             this.evalListener?.(this.activeEval);
           } else if (cpMatch) {
-            this.activeEval = { type: 'cp', value: parseInt(cpMatch[1], 10) };
+            this.activeEval = { type: 'cp', value: parseInt(cpMatch[1], 10) * sign };
             this.evalListener?.(this.activeEval);
           }
         }
@@ -133,6 +135,7 @@ export class StockfishClient {
       (clampedSkill <= 4 ? 220 : clampedSkill <= 10 ? 450 : clampedSkill <= 15 ? 750 : 1100);
 
     this.activeEval = null;
+    this.activeSideToMove = fen.split(' ')[1] === 'b' ? 'b' : 'w';
     this.worker.postMessage(`setoption name Skill Level value ${clampedSkill}`);
     this.worker.postMessage(`setoption name UCI_Chess960 value ${options.isChess960 ? 'true' : 'false'}`);
     this.worker.postMessage(`position fen ${fen}`);

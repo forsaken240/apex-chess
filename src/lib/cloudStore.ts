@@ -15,8 +15,13 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import type { ChessMode, CustomPieceDef, OpponentType } from '../shared/types';
-import { computeMatchEloUpdate, DEFAULT_ELO } from './elo';
+import type { ChessMode, CustomPieceDef, ModeEloMap, OpponentType } from '../shared/types';
+import {
+  computeMatchEloUpdate,
+  createDefaultModeElos,
+  DEFAULT_ELO,
+  normalizeModeElos,
+} from './elo';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 export interface UserProfile {
@@ -26,6 +31,7 @@ export interface UserProfile {
   elo: number;
   eloStandard: number;
   eloCustom: number;
+  modeElos: ModeEloMap;
   wins: number;
   losses: number;
   draws: number;
@@ -100,12 +106,14 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       const displayName = (user.displayName?.trim() || 'Player').slice(0, 40);
       const photoURL = (user.photoURL || '').slice(0, 500);
       const batch = writeBatch(db);
+      const defaultModes = createDefaultModeElos(DEFAULT_ELO);
       const createPayload: Record<string, unknown> = {
         uid: user.uid,
         displayName,
         elo: DEFAULT_ELO,
         eloStandard: DEFAULT_ELO,
         eloCustom: DEFAULT_ELO,
+        modeElos: defaultModes,
         wins: 0,
         losses: 0,
         draws: 0,
@@ -130,6 +138,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
         elo: DEFAULT_ELO,
         eloStandard: DEFAULT_ELO,
         eloCustom: DEFAULT_ELO,
+        modeElos: defaultModes,
         wins: 0,
         losses: 0,
         draws: 0,
@@ -154,13 +163,16 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
       // Non-fatal if private doc already synced
     }
 
+    const eloStandard = Number(d.eloStandard ?? DEFAULT_ELO);
+    const eloCustom = Number(d.eloCustom ?? DEFAULT_ELO);
     return {
       uid: String(d.uid || user.uid),
       displayName: String(d.displayName || user.displayName || 'Player'),
       photoURL: typeof d.photoURL === 'string' && d.photoURL ? d.photoURL : undefined,
       elo: Number(d.elo ?? DEFAULT_ELO),
-      eloStandard: Number(d.eloStandard ?? DEFAULT_ELO),
-      eloCustom: Number(d.eloCustom ?? DEFAULT_ELO),
+      eloStandard,
+      eloCustom,
+      modeElos: normalizeModeElos(d.modeElos, eloStandard, eloCustom),
       wins: Number(d.wins ?? 0),
       losses: Number(d.losses ?? 0),
       draws: Number(d.draws ?? 0),
@@ -363,6 +375,7 @@ export async function recordMatchAndUpdateElo(
       elo: currentProfile.elo,
       eloStandard: currentProfile.eloStandard,
       eloCustom: currentProfile.eloCustom,
+      modeElos: currentProfile.modeElos,
     },
     input.opponentElo,
     input.mode,
@@ -398,6 +411,7 @@ export async function recordMatchAndUpdateElo(
       elo: eloUpdate.nextOverall,
       eloStandard: eloUpdate.nextStandard,
       eloCustom: eloUpdate.nextCustom,
+      modeElos: eloUpdate.nextModeElos,
       wins: nextWins,
       losses: nextLosses,
       draws: nextDraws,
@@ -411,6 +425,7 @@ export async function recordMatchAndUpdateElo(
       elo: eloUpdate.nextOverall,
       eloStandard: eloUpdate.nextStandard,
       eloCustom: eloUpdate.nextCustom,
+      modeElos: eloUpdate.nextModeElos,
       wins: nextWins,
       losses: nextLosses,
       draws: nextDraws,
@@ -478,13 +493,16 @@ export async function loadLeaderboard(): Promise<UserProfile[]> {
     const snap = await getDocs(q);
     return snap.docs.map((docSnap) => {
       const d = docSnap.data();
+      const eloStandard = Number(d.eloStandard ?? DEFAULT_ELO);
+      const eloCustom = Number(d.eloCustom ?? DEFAULT_ELO);
       return {
         uid: String(d.uid || docSnap.id),
         displayName: String(d.displayName || 'Player'),
         photoURL: typeof d.photoURL === 'string' && d.photoURL ? d.photoURL : undefined,
         elo: Number(d.elo ?? DEFAULT_ELO),
-        eloStandard: Number(d.eloStandard ?? DEFAULT_ELO),
-        eloCustom: Number(d.eloCustom ?? DEFAULT_ELO),
+        eloStandard,
+        eloCustom,
+        modeElos: normalizeModeElos(d.modeElos, eloStandard, eloCustom),
         wins: Number(d.wins ?? 0),
         losses: Number(d.losses ?? 0),
         draws: Number(d.draws ?? 0),

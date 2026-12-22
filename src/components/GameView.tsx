@@ -20,12 +20,19 @@ import {
   toFEN,
 } from '../shared/chessEngine';
 import { chooseBotDecision, evaluatePosition } from '../shared/customBot';
+import {
+  annotateLastMove,
+  MOVE_JUDGMENT_META,
+  summarizeJudgments,
+  toCentipawns,
+} from '../shared/moveJudgments';
 import type {
   ActiveAbilityRequest,
   BoardTheme,
   ChatMessage,
   CustomAbility,
   GameState,
+  MoveJudgmentKind,
   OpponentType,
   PieceColor,
   PlayerInfo,
@@ -59,6 +66,8 @@ interface GameViewProps {
   theme: BoardTheme;
   showCoordinates?: boolean;
   showTileEffects?: boolean;
+  showMoveJudgments?: boolean;
+  premovesEnabled?: boolean;
   soundEnabled?: boolean;
   onToggleSound?: (enabled: boolean) => void;
   onChangeTheme: (t: BoardTheme) => void;
@@ -99,6 +108,8 @@ export function GameView({
   theme,
   showCoordinates = true,
   showTileEffects = true,
+  showMoveJudgments = true,
+  premovesEnabled = true,
   soundEnabled,
   onToggleSound,
   onChangeTheme,
@@ -126,7 +137,14 @@ export function GameView({
     from: SquareCoord;
     to: SquareCoord;
     color: PieceColor;
+    isPremove?: boolean;
   } | null>(null);
+  const [premove, setPremove] = useState<{
+    from: SquareCoord;
+    to: SquareCoord;
+    promotion?: StandardPieceType;
+  } | null>(null);
+  const [premoveSelected, setPremoveSelected] = useState<SquareCoord | null>(null);
   const [activeEffects, setActiveEffects] = useState<VisualEffect[]>([]);
   const [sfEval, setSfEval] = useState<StockfishEval | null>(null);
   const [engineThinking, setEngineThinking] = useState(false);
@@ -135,6 +153,7 @@ export function GameView({
   const [chatInput, setChatInput] = useState('');
 
   const sfRef = useRef<StockfishClient | null>(null);
+  const lastEvalWhiteRef = useRef<number>(0);
   const moveLogRef = useRef<HTMLDivElement>(null);
   const prevHistoryLenRef = useRef<number>(game.history.length);
 
@@ -146,6 +165,16 @@ export function GameView({
     if (playerRole === 'spectator') return false;
     return game.turn === playerRole;
   }, [game.status, game.turn, opponentType, playerRole]);
+
+  const canPremove = useMemo(() => {
+    if (!premovesEnabled) return false;
+    if (game.status !== 'active') return false;
+    if (opponentType === 'local' || playerRole === 'both' || playerRole === 'spectator') return false;
+    return game.turn !== playerRole;
+  }, [premovesEnabled, game.status, game.turn, opponentType, playerRole]);
+
+  const playerColor: PieceColor | undefined =
+    playerRole === 'w' || playerRole === 'b' ? playerRole : undefined;
 
   // Initialize Stockfish Web Worker when playing against AI
   useEffect(() => {
@@ -195,12 +224,65 @@ export function GameView({
     }
   }, [game.status, game.winner, playerRole]);
 
-  // Clear selection when turn changes
+  // Clear selection when turn changes (keep premove until it becomes our turn!)
   useEffect(() => {
     setSelectedSquare(null);
     setActiveAbility(null);
     setSelectedDropType(null);
-  }, [game.turn, game.history.length]);
+    if (game.status !== 'active') {
+      setPremove(null);
+      setPremoveSelected(null);
+    }
+  }, [game.turn, game.history.length, game.status]);
+
+  // Cancel premove on Escape key
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPremove(null);
+        setPremoveSelected(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Automatically execute queued premove the instant our turn arrives
+  useEffect(() => {
+    if (!premove || !canInteract || !playerColor) return;
+    if (game.turn !== playerColor || game.status !== 'active') return;
+    const queued = premove;
+    setPremove(null);
+    setPremoveSelected(null);
+
+    const legal = getLegalMoves(game, queued.from);
+    const match = legal.find((m) => m.to.rank === queued.to.rank && m.to.file === queued.to.file);
+    if (!match) return;
+
+    const promo = match.promotion ? (queued.promotion ?? 'q') : undefined;
+    const timer = window.setTimeout(() => {
+      if (opponentType === 'multiplayer') {
+        onWsMove(queued.from, queued.to, promo);
+      } else {
+        const res = applyMove(game, queued.from, queued.to, promo);
+        if (res.ok) {
+          const evalBefore = lastEvalWhiteRef.current || evaluatePosition(game, 'w');
+          const evalAfter = evaluatePosition(res.state, 'w');
+          lastEvalWhiteRef.current = evalAfter;
+          if (opponentType === 'stockfish' && game.mode !== 'standard' && game.mode !== 'chess960') {
+            setSfEval({ type: 'cp', value: Math.round(evalAfter) });
+          }
+          const annotated = annotateLastMove(game, res.state, game.turn, queued.to, {
+            evalBeforeWhiteCp: evalBefore,
+            evalAfterWhiteCp: evalAfter,
+          });
+          onLocalStateUpdate(annotated, game.turn);
+        }
+      }
+    }, 30);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game.turn, game.history.length, game.status, canInteract, premove, playerColor]);
 
   // Stockfish / Variant AI turn execution
   useEffect(() => {
@@ -234,8 +316,18 @@ export function GameView({
           if (from && to) {
             const applied = applyMove(game, from, to, promo);
             if (applied.ok) {
+              const evalBefore = lastEvalWhiteRef.current || evaluatePosition(game, 'w');
+              const evalAfter = sfRes.eval
+                ? toCentipawns(sfRes.eval, 'w')
+                : evaluatePosition(applied.state, 'w');
+              lastEvalWhiteRef.current = evalAfter;
               if (sfRes.eval) setSfEval(sfRes.eval);
-              onLocalStateUpdate(applied.state, game.turn);
+              const annotated = annotateLastMove(game, applied.state, game.turn, to, {
+                evalBeforeWhiteCp: evalBefore,
+                evalAfterWhiteCp: evalAfter,
+                isTopEngineMove: skillLevel >= 12,
+              });
+              onLocalStateUpdate(annotated, game.turn);
               setEngineThinking(false);
               return;
             }
@@ -249,19 +341,41 @@ export function GameView({
       if (cancelled) return;
 
       if (decision) {
+        const evalBefore = evaluatePosition(game, 'w');
         if (decision.kind === 'move') {
           const applied = applyMove(game, decision.from, decision.to, decision.promotion);
           if (applied.ok) {
-            const cp = evaluatePosition(applied.state, 'w');
-            setSfEval({ type: 'cp', value: Math.round(cp) });
-            onLocalStateUpdate(applied.state, game.turn);
+            const evalAfter = evaluatePosition(applied.state, 'w');
+            lastEvalWhiteRef.current = evalAfter;
+            setSfEval({ type: 'cp', value: Math.round(evalAfter) });
+            const annotated = annotateLastMove(game, applied.state, game.turn, decision.to, {
+              evalBeforeWhiteCp: evalBefore,
+              evalAfterWhiteCp: evalAfter,
+            });
+            onLocalStateUpdate(annotated, game.turn);
           }
         } else if (decision.kind === 'drop') {
           const applied = applyDrop(game, decision.pieceType, decision.to);
-          if (applied.ok) onLocalStateUpdate(applied.state, game.turn);
+          if (applied.ok) {
+            const evalAfter = evaluatePosition(applied.state, 'w');
+            lastEvalWhiteRef.current = evalAfter;
+            const annotated = annotateLastMove(game, applied.state, game.turn, decision.to, {
+              evalBeforeWhiteCp: evalBefore,
+              evalAfterWhiteCp: evalAfter,
+            });
+            onLocalStateUpdate(annotated, game.turn);
+          }
         } else {
           const applied = applyAbility(game, decision.req);
-          if (applied.ok) onLocalStateUpdate(applied.state, game.turn);
+          if (applied.ok) {
+            const evalAfter = evaluatePosition(applied.state, 'w');
+            lastEvalWhiteRef.current = evalAfter;
+            const annotated = annotateLastMove(game, applied.state, game.turn, decision.req.target ?? decision.req.piecePos, {
+              evalBeforeWhiteCp: evalBefore,
+              evalAfterWhiteCp: evalAfter,
+            });
+            onLocalStateUpdate(annotated, game.turn);
+          }
         }
       }
       setEngineThinking(false);
@@ -293,14 +407,23 @@ export function GameView({
     } else {
       const res = applyMove(game, from, to, promotion);
       if (res.ok) {
+        const evalBefore = lastEvalWhiteRef.current || evaluatePosition(game, 'w');
+        const evalAfter = evaluatePosition(res.state, 'w');
+        lastEvalWhiteRef.current = evalAfter;
         if (opponentType === 'stockfish' && game.mode !== 'standard' && game.mode !== 'chess960') {
-          setSfEval({ type: 'cp', value: Math.round(evaluatePosition(res.state, 'w')) });
+          setSfEval({ type: 'cp', value: Math.round(evalAfter) });
         }
-        onLocalStateUpdate(res.state, game.turn);
+        const annotated = annotateLastMove(game, res.state, game.turn, to, {
+          evalBeforeWhiteCp: evalBefore,
+          evalAfterWhiteCp: evalAfter,
+        });
+        onLocalStateUpdate(annotated, game.turn);
       }
     }
     setSelectedSquare(null);
     setPendingPromotion(null);
+    setPremove(null);
+    setPremoveSelected(null);
   };
 
   const commitDrop = (pieceType: StandardPieceType, to: SquareCoord) => {
@@ -308,7 +431,18 @@ export function GameView({
       onWsDrop(pieceType, to);
     } else {
       const res = applyDrop(game, pieceType, to);
-      if (res.ok) onLocalStateUpdate(res.state, game.turn);
+      if (res.ok) {
+        const evalBefore = evaluatePosition(game, 'w');
+        const evalAfter = evaluatePosition(res.state, 'w');
+        lastEvalWhiteRef.current = evalAfter;
+        onLocalStateUpdate(
+          annotateLastMove(game, res.state, game.turn, to, {
+            evalBeforeWhiteCp: evalBefore,
+            evalAfterWhiteCp: evalAfter,
+          }),
+          game.turn,
+        );
+      }
     }
     setSelectedDropType(null);
   };
@@ -318,14 +452,67 @@ export function GameView({
       onWsAbility(req);
     } else {
       const res = applyAbility(game, req);
-      if (res.ok) onLocalStateUpdate(res.state, game.turn);
+      if (res.ok) {
+        const evalBefore = evaluatePosition(game, 'w');
+        const evalAfter = evaluatePosition(res.state, 'w');
+        lastEvalWhiteRef.current = evalAfter;
+        onLocalStateUpdate(
+          annotateLastMove(game, res.state, game.turn, req.target ?? req.piecePos, {
+            evalBeforeWhiteCp: evalBefore,
+            evalAfterWhiteCp: evalAfter,
+          }),
+          game.turn,
+        );
+      }
     }
     setActiveAbility(null);
     setSelectedSquare(null);
   };
 
+  const queuePremove = (from: SquareCoord, to: SquareCoord) => {
+    if (!playerColor) return;
+    const movingPiece = game.board[from.rank]?.[from.file];
+    if (!movingPiece || movingPiece.color !== playerColor) return;
+    if (from.rank === to.rank && from.file === to.file) {
+      setPremoveSelected(null);
+      return;
+    }
+    const isPawnPromo =
+      movingPiece.type === 'p' &&
+      !movingPiece.customId &&
+      ((playerColor === 'w' && to.rank === 7) || (playerColor === 'b' && to.rank === 0));
+    if (isPawnPromo) {
+      setPendingPromotion({ from, to, color: playerColor, isPremove: true });
+      setPremoveSelected(null);
+      return;
+    }
+    setPremove({ from, to });
+    setPremoveSelected(null);
+  };
+
   const handleSquareClick = (coord: SquareCoord) => {
-    if (!canInteract) return;
+    // 0. Premove mode during opponent's turn
+    if (!canInteract) {
+      if (!canPremove || !playerColor) return;
+      const clicked = game.board[coord.rank][coord.file];
+      if (premoveSelected) {
+        if (premoveSelected.rank === coord.rank && premoveSelected.file === coord.file) {
+          setPremoveSelected(null);
+          return;
+        }
+        queuePremove(premoveSelected, coord);
+        return;
+      }
+      if (clicked && clicked.color === playerColor && clicked.frozenTurns === 0) {
+        setPremoveSelected(coord);
+        if (clicked.customId) setInspectedSquare(coord);
+      } else {
+        setPremove(null);
+        setPremoveSelected(null);
+        if (clicked?.customId) setInspectedSquare(coord);
+      }
+      return;
+    }
 
     // 1. Active ability targeting
     if (activeAbility) {
@@ -385,7 +572,10 @@ export function GameView({
   };
 
   const handleMoveDrop = (from: SquareCoord, to: SquareCoord) => {
-    if (!canInteract) return;
+    if (!canInteract) {
+      if (canPremove && playerColor) queuePremove(from, to);
+      return;
+    }
     const moves = getLegalMoves(game, from);
     const match = moves.find((m) => m.to.rank === to.rank && m.to.file === to.file);
     if (!match) return;
@@ -462,6 +652,31 @@ export function GameView({
     }
     return pairs;
   }, [game.history]);
+
+  const lastMoveEntry = game.history.length > 0 ? game.history[game.history.length - 1] : null;
+  const lastMoveJudgment =
+    lastMoveEntry?.judgment
+      ? { kind: lastMoveEntry.judgment, note: lastMoveEntry.judgmentNote }
+      : null;
+
+  const judgmentSummary = useMemo(() => {
+    const targetColor: PieceColor = playerColor ?? 'w';
+    return summarizeJudgments(game.history, targetColor);
+  }, [game.history, playerColor]);
+
+  const renderJudgmentChip = (kind?: MoveJudgmentKind, note?: string) => {
+    if (!showMoveJudgments || !kind) return null;
+    const meta = MOVE_JUDGMENT_META[kind];
+    return (
+      <span
+        title={note || `${meta.label} — ${meta.description}`}
+        style={{ backgroundColor: meta.bg }}
+        className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full text-[9px] font-bold font-mono text-white leading-none shrink-0"
+      >
+        {meta.symbol}
+      </span>
+    );
+  };
 
   const renderPlayerStrip = (color: PieceColor) => {
     const isActiveTurn = game.status === 'active' && game.turn === color;
@@ -665,7 +880,17 @@ export function GameView({
                 theme={theme}
                 showCoordinates={showCoordinates}
                 showTileEffects={showTileEffects}
+                showMoveJudgments={showMoveJudgments}
                 canInteract={canInteract}
+                canPremove={canPremove}
+                playerColor={playerColor}
+                premove={premove}
+                premoveSelected={premoveSelected}
+                onCancelPremove={() => {
+                  setPremove(null);
+                  setPremoveSelected(null);
+                }}
+                lastMoveJudgment={lastMoveJudgment}
                 selectedSquare={selectedSquare}
                 legalMovesForSelected={legalMovesForSelected}
                 activeAbility={activeAbility}
@@ -675,7 +900,17 @@ export function GameView({
                 onSquareClick={handleSquareClick}
                 onMoveDrop={handleMoveDrop}
                 onPromotionSelect={(pt) => {
-                  if (pendingPromotion) commitMove(pendingPromotion.from, pendingPromotion.to, pt);
+                  if (!pendingPromotion) return;
+                  if (pendingPromotion.isPremove) {
+                    setPremove({
+                      from: pendingPromotion.from,
+                      to: pendingPromotion.to,
+                      promotion: pt,
+                    });
+                    setPendingPromotion(null);
+                  } else {
+                    commitMove(pendingPromotion.from, pendingPromotion.to, pt);
+                  }
                 }}
                 pendingPromotion={pendingPromotion}
                 onPromotionCancel={() => setPendingPromotion(null)}
@@ -684,6 +919,25 @@ export function GameView({
           </div>
 
           {renderPlayerStrip(bottomColor)}
+
+          {/* Queued Premove Banner */}
+          {premove && (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-md bg-[#2A191B] border border-[#E54D4D]/55 text-xs text-[#FFDCDC]">
+              <span>
+                Premove queued — will execute automatically on your turn (right-click or tap Cancel to clear).
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPremove(null);
+                  setPremoveSelected(null);
+                }}
+                className="px-3 py-1 rounded bg-white/10 hover:bg-white/20 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
 
           {/* Active Ability Targeting Banner */}
           {activeAbility && (
@@ -740,7 +994,7 @@ export function GameView({
               {game.endReason && <p className="text-xs text-[#CFD5DF]">{game.endReason}</p>}
               {lastEloChange && (
                 <div className="pt-1 flex items-center justify-between text-xs font-mono tabular-nums border-t border-white/10">
-                  <span className="text-[#9AA3B2] font-sans">Rating update</span>
+                  <span className="text-[#9AA3B2] font-sans">{modeMeta?.shortName ?? game.mode} Elo</span>
                   <span
                     className={
                       lastEloChange.eloDelta > 0
@@ -753,6 +1007,37 @@ export function GameView({
                     {lastEloChange.eloBefore} → {lastEloChange.eloAfter} (
                     {lastEloChange.eloDelta > 0 ? `+${lastEloChange.eloDelta}` : lastEloChange.eloDelta})
                   </span>
+                </div>
+              )}
+              {showMoveJudgments && judgmentSummary.totalMoves > 0 && (
+                <div className="pt-2 border-t border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-[#9AA3B2]">Estimated Accuracy</span>
+                    <span className="font-mono font-semibold text-[#ECEAE4] tabular-nums">
+                      {judgmentSummary.accuracy}%
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      ['brilliant', 'great', 'best', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'] as MoveJudgmentKind[]
+                    )
+                      .filter((k) => judgmentSummary.counts[k] > 0)
+                      .map((k) => {
+                        const meta = MOVE_JUDGMENT_META[k];
+                        return (
+                          <span
+                            key={k}
+                            style={{ backgroundColor: `${meta.bg}33`, borderColor: `${meta.bg}80` }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono text-[#ECEAE4] tabular-nums"
+                          >
+                            <span style={{ color: meta.color }} className="font-bold">
+                              {meta.symbol}
+                            </span>
+                            {judgmentSummary.counts[k]} {meta.label}
+                          </span>
+                        );
+                      })}
+                  </div>
                 </div>
               )}
               <div className="flex items-center gap-2 pt-2">
@@ -829,11 +1114,19 @@ export function GameView({
                     className="grid grid-cols-12 items-center px-2 py-1 rounded hover:bg-white/5 gap-1"
                   >
                     <span className="col-span-2 text-[#667085]">{pair.num}.</span>
-                    <span className="col-span-5 text-[#ECEAE4] truncate" title={pair.w?.specialTag}>
-                      {pair.w?.notation ?? ''}
+                    <span
+                      className="col-span-5 text-[#ECEAE4] truncate flex items-center gap-1.5"
+                      title={pair.w?.judgmentNote || pair.w?.specialTag}
+                    >
+                      <span className="truncate">{pair.w?.notation ?? ''}</span>
+                      {renderJudgmentChip(pair.w?.judgment, pair.w?.judgmentNote)}
                     </span>
-                    <span className="col-span-5 text-[#CFD5DF] truncate" title={pair.b?.specialTag}>
-                      {pair.b?.notation ?? ''}
+                    <span
+                      className="col-span-5 text-[#CFD5DF] truncate flex items-center gap-1.5"
+                      title={pair.b?.judgmentNote || pair.b?.specialTag}
+                    >
+                      <span className="truncate">{pair.b?.notation ?? ''}</span>
+                      {renderJudgmentChip(pair.b?.judgment, pair.b?.judgmentNote)}
                     </span>
                   </div>
                 ))

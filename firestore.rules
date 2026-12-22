@@ -50,7 +50,7 @@ service cloud.firestore {
           'wins', 'losses', 'draws', 'gamesPlayed', 'createdAt', 'updatedAt'
         ])
         && d.keys().hasOnly([
-          'uid', 'displayName', 'photoURL', 'elo', 'eloStandard', 'eloCustom',
+          'uid', 'displayName', 'photoURL', 'elo', 'eloStandard', 'eloCustom', 'modeElos',
           'wins', 'losses', 'draws', 'gamesPlayed', 'createdAt', 'updatedAt'
         ])
         && d.uid == userId
@@ -59,6 +59,7 @@ service cloud.firestore {
         && d.elo == 1200
         && d.eloStandard == 1200
         && d.eloCustom == 1200
+        && (!('modeElos' in d) || (d.modeElos is map && d.modeElos.size() <= 16))
         && d.wins == 0
         && d.losses == 0
         && d.draws == 0
@@ -80,12 +81,13 @@ service cloud.firestore {
       let d = incoming();
       let e = existing();
       return d.diff(e).affectedKeys().hasOnly([
-          'elo', 'eloStandard', 'eloCustom',
+          'elo', 'eloStandard', 'eloCustom', 'modeElos',
           'wins', 'losses', 'draws', 'gamesPlayed', 'updatedAt'
         ])
         && isValidElo(d.elo)
         && isValidElo(d.eloStandard)
         && isValidElo(d.eloCustom)
+        && (!('modeElos' in d) || (d.modeElos is map && d.modeElos.size() <= 16))
         && math.abs(d.elo - e.elo) <= 64
         && math.abs(d.eloStandard - e.eloStandard) <= 64
         && math.abs(d.eloCustom - e.eloCustom) <= 64

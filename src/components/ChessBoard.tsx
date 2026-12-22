@@ -11,11 +11,13 @@ import type {
   CustomAbility,
   GameState,
   LegalAction,
+  MoveJudgmentKind,
   PieceColor,
   SquareCoord,
   StandardPieceType,
   VisualEffect,
 } from '../shared/types';
+import { MOVE_JUDGMENT_META } from '../shared/moveJudgments';
 import { PieceRenderer, StandardPieceSvg } from './ChessPieces';
 
 export const BOARD_THEMES: Record<
@@ -70,6 +72,13 @@ interface ChessBoardProps {
   onPromotionCancel: () => void;
   showCoordinates?: boolean;
   showTileEffects?: boolean;
+  showMoveJudgments?: boolean;
+  premove?: { from: SquareCoord; to: SquareCoord; promotion?: StandardPieceType } | null;
+  premoveSelected?: SquareCoord | null;
+  canPremove?: boolean;
+  playerColor?: PieceColor;
+  onCancelPremove?: () => void;
+  lastMoveJudgment?: { kind: MoveJudgmentKind; note?: string } | null;
 }
 
 export function ChessBoard({
@@ -90,6 +99,13 @@ export function ChessBoard({
   onPromotionCancel,
   showCoordinates = true,
   showTileEffects = true,
+  showMoveJudgments = true,
+  premove = null,
+  premoveSelected = null,
+  canPremove = false,
+  playerColor,
+  onCancelPremove,
+  lastMoveJudgment = null,
 }: ChessBoardProps) {
   const [hoverSquare, setHoverSquare] = useState<SquareCoord | null>(null);
   const [dragFrom, setDragFrom] = useState<SquareCoord | null>(null);
@@ -173,6 +189,10 @@ export function ChessBoard({
             const isSelected = selectedSquare?.rank === rank && selectedSquare?.file === file;
             const isLastFrom = game.lastMove?.from.rank === rank && game.lastMove?.from.file === file;
             const isLastTo = game.lastMove?.to.rank === rank && game.lastMove?.to.file === file;
+            const isPremoveFrom = premove?.from.rank === rank && premove?.from.file === file;
+            const isPremoveTo = premove?.to.rank === rank && premove?.to.file === file;
+            const isPremoveSelected = premoveSelected?.rank === rank && premoveSelected?.file === file;
+            const interactive = canInteract || canPremove;
             const moveAction = legalTargetSet.get(key);
             const isDropTarget = selectedDropType !== null && dropTargetSet.has(key);
             const isAbilityTarget = abilityTargetSet.has(key);
@@ -186,6 +206,10 @@ export function ChessBoard({
                   tileEffect.turnsRemaining === 0 ? 'Permanent' : `${tileEffect.turnsRemaining}t left`
                 }`
               : undefined;
+            const judgmentMeta =
+              showMoveJudgments && isLastTo && lastMoveJudgment
+                ? MOVE_JUDGMENT_META[lastMoveJudgment.kind]
+                : null;
 
             return (
               <div
@@ -196,17 +220,23 @@ export function ChessBoard({
                   backgroundColor: isLight ? palette.light : palette.dark,
                 }}
                 className={`relative flex items-center justify-center transition-transform duration-100 ${
-                  canInteract ? 'cursor-pointer' : 'cursor-default'
+                  interactive ? 'cursor-pointer' : 'cursor-default'
                 }`}
-                onClick={() => canInteract && onSquareClick({ rank, file })}
+                onClick={() => interactive && onSquareClick({ rank, file })}
+                onContextMenu={(e) => {
+                  if (premove || premoveSelected) {
+                    e.preventDefault();
+                    onCancelPremove?.();
+                  }
+                }}
                 onMouseEnter={() => setHoverSquare({ rank, file })}
                 onMouseLeave={() => setHoverSquare(null)}
                 onDragOver={(e) => {
-                  if (canInteract && !activeAbility && !selectedDropType) e.preventDefault();
+                  if (interactive && !activeAbility && !selectedDropType) e.preventDefault();
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
-                  if (!canInteract || !dragFrom) return;
+                  if (!interactive || !dragFrom) return;
                   onMoveDrop(dragFrom, { rank, file });
                   setDragFrom(null);
                 }}
@@ -257,13 +287,24 @@ export function ChessBoard({
                 )}
 
                 {/* Last move highlight */}
-                {(isLastFrom || isLastTo) && (
+                {(isLastFrom || isLastTo) && !isPremoveFrom && !isPremoveTo && (
                   <div className="absolute inset-0 bg-[#D4A04B]/32 pointer-events-none" />
                 )}
 
-                {/* Selected square */}
-                {isSelected && (
-                  <div className="absolute inset-0 bg-[#D4A04B]/45 ring-2 ring-inset ring-[#F6F1E5]/70 pointer-events-none" />
+                {/* Queued Premove highlight (Chess.com style rose/crimson) */}
+                {(isPremoveFrom || isPremoveTo) && (
+                  <div className="absolute inset-0 bg-[#E54D4D]/45 ring-2 ring-inset ring-[#FF8A8A]/75 pointer-events-none" />
+                )}
+
+                {/* Selected square / Premove selected piece */}
+                {(isSelected || isPremoveSelected) && (
+                  <div
+                    className={`absolute inset-0 pointer-events-none ring-2 ring-inset ${
+                      isPremoveSelected
+                        ? 'bg-[#E54D4D]/55 ring-[#FFD2D2]/85'
+                        : 'bg-[#D4A04B]/45 ring-[#F6F1E5]/70'
+                    }`}
+                  />
                 )}
 
                 {/* Checked king highlight */}
@@ -326,11 +367,11 @@ export function ChessBoard({
                 {piece && (
                   <div
                     draggable={
-                      canInteract &&
                       !activeAbility &&
                       !selectedDropType &&
-                      piece.color === game.turn &&
-                      piece.frozenTurns === 0
+                      piece.frozenTurns === 0 &&
+                      ((canInteract && piece.color === game.turn) ||
+                        (canPremove && playerColor !== undefined && piece.color === playerColor))
                     }
                     onDragStart={(e) => {
                       setDragFrom({ rank, file });
@@ -342,6 +383,17 @@ export function ChessBoard({
                     }`}
                   >
                     <PieceRenderer piece={piece} customPieces={game.customPieces} />
+                  </div>
+                )}
+
+                {/* Chess.com-style move judgment badge on destination square */}
+                {judgmentMeta && (
+                  <div
+                    title={lastMoveJudgment?.note || `${judgmentMeta.label} — ${judgmentMeta.description}`}
+                    style={{ backgroundColor: judgmentMeta.bg }}
+                    className="absolute -top-0.5 -right-0.5 sm:top-0.5 sm:right-0.5 z-30 min-w-[16px] h-[16px] sm:min-w-[20px] sm:h-[20px] px-0.5 rounded-full border border-[#13171D]/80 shadow-md flex items-center justify-center text-[8px] sm:text-[10px] font-bold font-mono text-white leading-none pointer-events-auto"
+                  >
+                    {judgmentMeta.symbol}
                   </div>
                 )}
 

@@ -32,7 +32,7 @@ import {
   parseFirestoreErrorMessage,
   testConnection,
 } from './lib/firebase';
-import { approxStockfishElo, DEFAULT_ELO } from './lib/elo';
+import { approxStockfishElo, DEFAULT_ELO, getModeElo } from './lib/elo';
 import {
   deleteCustomPieceFromCloud,
   deletePositionFromCloud,
@@ -98,6 +98,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   showCoordinates: true,
   showTileEffects: true,
   soundEnabled: true,
+  premovesEnabled: true,
+  showMoveJudgments: true,
 };
 
 function loadSavedPreferences(): UserPreferences {
@@ -115,6 +117,8 @@ function loadSavedPreferences(): UserPreferences {
       showCoordinates: parsed.showCoordinates ?? DEFAULT_PREFERENCES.showCoordinates,
       showTileEffects: parsed.showTileEffects ?? DEFAULT_PREFERENCES.showTileEffects,
       soundEnabled: parsed.soundEnabled ?? DEFAULT_PREFERENCES.soundEnabled,
+      premovesEnabled: parsed.premovesEnabled ?? DEFAULT_PREFERENCES.premovesEnabled,
+      showMoveJudgments: parsed.showMoveJudgments ?? DEFAULT_PREFERENCES.showMoveJudgments,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -708,7 +712,7 @@ export default function App() {
       void createFirestoreRoom({
         uid: user.uid,
         playerName: playerName.trim() || 'Player',
-        playerElo: profile?.elo,
+        playerElo: profile ? getModeElo(profile, parsed.state.mode) : undefined,
         mode: parsed.state.mode,
         timeControl,
         customPieces,
@@ -725,7 +729,7 @@ export default function App() {
         })
         .catch((err) => showError(parseFirestoreErrorMessage(err)));
     },
-    [user, buildRegistryMap, customPieces, playerName, profile?.elo, showError, timeControl, attachRoomSubscription],
+    [user, buildRegistryMap, customPieces, playerName, profile, showError, timeControl, attachRoomSubscription],
   );
 
   const handleLocalStateUpdate = useCallback(
@@ -753,7 +757,7 @@ export default function App() {
     void createFirestoreRoom({
       uid: user.uid,
       playerName: playerName.trim() || 'Player',
-      playerElo: profile?.elo,
+      playerElo: profile ? getModeElo(profile, selectedMode) : undefined,
       mode: selectedMode,
       timeControl,
       customPieces: selectedMode === 'custom' ? customPieces : [],
@@ -777,6 +781,7 @@ export default function App() {
       return;
     }
     const cleanCode = code.trim().toUpperCase();
+    const targetMode = openRooms.find((r) => r.code === cleanCode)?.mode ?? selectedMode;
     matchSessionIdRef.current = `mp-${cleanCode}-${Date.now().toString(36)}`;
     recordedMatchKeyRef.current = null;
     setLastEloChange(null);
@@ -784,7 +789,7 @@ export default function App() {
       code: cleanCode,
       uid: user.uid,
       playerName: playerName.trim() || 'Player',
-      playerElo: profile?.elo,
+      playerElo: profile ? getModeElo(profile, targetMode) : undefined,
       customPieces,
       loadout,
     })
@@ -1122,6 +1127,7 @@ export default function App() {
             playerName={playerName}
             onChangePlayerName={setPlayerName}
             userElo={profile?.elo}
+            modeElos={profile?.modeElos}
             isSignedIn={Boolean(user)}
             openRooms={openRooms}
             wsConnected={Boolean(user)}
@@ -1215,7 +1221,7 @@ export default function App() {
             timeControl={activeTimeControl}
             clocks={activeClocks}
             skillLevel={skillLevel}
-            userElo={profile?.elo}
+            userElo={profile ? getModeElo(profile, activeGame.mode) : undefined}
             lastEloChange={lastEloChange}
             roomCode={roomSnapshot?.code}
             drawOfferBy={roomSnapshot?.drawOfferBy}
@@ -1223,6 +1229,8 @@ export default function App() {
             theme={theme}
             showCoordinates={preferences.showCoordinates}
             showTileEffects={preferences.showTileEffects}
+            showMoveJudgments={preferences.showMoveJudgments ?? true}
+            premovesEnabled={preferences.premovesEnabled ?? true}
             soundEnabled={preferences.soundEnabled}
             onToggleSound={(enabled) => updatePreferences({ soundEnabled: enabled })}
             onChangeTheme={setTheme}
