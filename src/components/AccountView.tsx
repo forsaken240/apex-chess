@@ -1,8 +1,32 @@
 import { useState } from 'react';
-import { Check, Loader2, LogIn, LogOut, RefreshCw, Trophy, UserCheck } from 'lucide-react';
+import {
+  Check,
+  Loader2,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  SlidersHorizontal,
+  Trophy,
+  UserCheck,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { CHESS_MODES } from '../shared/types';
+import {
+  CHESS_MODES,
+  type BoardTheme,
+  type CustomPieceDef,
+  type StandardPieceType,
+  type UserPreferences,
+} from '../shared/types';
 import type { MatchHistoryRecord, UserProfile } from '../lib/cloudStore';
+import { BOARD_THEMES } from './ChessBoard';
+import {
+  CUSTOM_FRAME_OPTIONS,
+  CustomPieceAvatar,
+  PIECE_SETS,
+  StandardPieceSvg,
+} from './ChessPieces';
 
 interface AccountViewProps {
   authReady: boolean;
@@ -14,11 +38,59 @@ interface AccountViewProps {
   leaderboard: UserProfile[];
   isLoadingData: boolean;
   authError: string | null;
+  preferences: UserPreferences;
+  sampleCustomPiece?: CustomPieceDef;
+  onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onUpdateDisplayName: (nextName: string) => Promise<void>;
   onRefreshLeaderboard: () => Promise<void>;
   onOpenForge: () => void;
+}
+
+const PREVIEW_PIECE_ORDER: StandardPieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onChange,
+  icon,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3.5">
+      <div className="space-y-0.5 min-w-0">
+        <p className="text-sm font-medium text-[#ECEAE4] flex items-center gap-2">
+          {icon}
+          {label}
+        </p>
+        <p className="text-xs text-[#9AA3B2]">{description}</p>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative w-11 h-6 rounded-full transition-colors shrink-0 cursor-pointer border ${
+          checked
+            ? 'bg-[#D4A04B] border-[#D4A04B]'
+            : 'bg-[#13171D] border-white/20 hover:border-white/35'
+        }`}
+      >
+        <span
+          className={`block w-4 h-4 rounded-full shadow transition-transform ${
+            checked ? 'translate-x-[22px] bg-[#13171D]' : 'translate-x-0.5 bg-[#ECEAE4]'
+          }`}
+        />
+      </button>
+    </div>
+  );
 }
 
 function formatDateShort(ms: number): string {
@@ -39,12 +111,16 @@ export function AccountView({
   leaderboard,
   isLoadingData,
   authError,
+  preferences,
+  sampleCustomPiece,
+  onUpdatePreferences,
   onSignIn,
   onSignOut,
   onUpdateDisplayName,
   onRefreshLeaderboard,
   onOpenForge,
 }: AccountViewProps) {
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings'>('profile');
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
   const [editingName, setEditingName] = useState(false);
   const [savingName, setSavingName] = useState(false);
@@ -83,26 +159,379 @@ export function AccountView({
     <div className="max-w-[1200px] mx-auto px-6 py-10 space-y-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">Player Account & Ratings</p>
+          <p className="text-xs font-medium text-[#D4A04B]">Player Account & Settings</p>
           <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
-            Save your pieces and climb the Elo ladder
+            {activeTab === 'settings'
+              ? 'Customize pieces, board & display'
+              : 'Save your pieces and climb the Elo ladder'}
           </h1>
           <p className="text-sm text-[#9AA3B2]">
-            Sign in with Google to sync your custom AI pieces and FEN positions across sessions, track Standard and Custom Elo, and appear on the leaderboard.
+            {activeTab === 'settings'
+              ? 'Pick your chess piece set, board palette, custom piece frame, and match display preferences. Changes update everywhere immediately.'
+              : 'Sign in with Google to sync your custom AI pieces and FEN positions across sessions, track Standard and Custom Elo, and appear on the leaderboard.'}
           </p>
         </div>
-        {user && (
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="px-4 py-2 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#2A3342] border border-white/10 rounded-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+
+        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+          <div
+            role="tablist"
+            aria-label="Account sections"
+            className="inline-flex items-center p-1 rounded-md bg-[#1B212A] border border-white/10"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
-        )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'profile'}
+              onClick={() => setActiveTab('profile')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-[#D4A04B] text-[#13171D]'
+                  : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
+              }`}
+            >
+              Profile & Elo
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'settings'}
+              onClick={() => setActiveTab('settings')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'bg-[#D4A04B] text-[#13171D]'
+                  : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Settings
+            </button>
+          </div>
+
+          {user && (
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="px-4 py-2 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#2A3342] border border-white/10 rounded-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          )}
+        </div>
       </div>
 
+      {activeTab === 'settings' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left column: Controls */}
+          <div className="lg:col-span-8 space-y-8">
+            {/* Piece Set Selector */}
+            <section className="space-y-3">
+              <div className="pb-2 border-b border-white/10 flex items-baseline justify-between gap-4">
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Piece set</h2>
+                <span className="text-xs text-[#9AA3B2]">Applies to every board and preview</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PIECE_SETS.map((set) => {
+                  const selected = preferences.pieceSet === set.id;
+                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  return (
+                    <button
+                      key={set.id}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ pieceSet: set.id })}
+                      className={`text-left p-4 rounded-lg border transition-colors cursor-pointer space-y-3 ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-[#ECEAE4]">{set.label}</p>
+                          <p className="text-xs text-[#9AA3B2] mt-0.5">{set.description}</p>
+                        </div>
+                        {selected && <Check className="w-4 h-4 text-[#D4A04B] shrink-0 mt-0.5" />}
+                      </div>
+
+                      {/* Live miniature K-P swatch strip in both colors */}
+                      <div className="grid grid-cols-6 rounded overflow-hidden border border-black/30">
+                        {PREVIEW_PIECE_ORDER.map((pt, idx) => (
+                          <div
+                            key={`${set.id}-${pt}`}
+                            className="aspect-square flex items-center justify-center p-0.5"
+                            style={{
+                              backgroundColor: idx % 2 === 0 ? activeBoard.light : activeBoard.dark,
+                            }}
+                          >
+                            <StandardPieceSvg
+                              type={pt}
+                              color={idx < 3 ? 'w' : 'b'}
+                              className="w-full h-full"
+                              styleOverride={set.id}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Board Theme Selector */}
+            <section className="space-y-3">
+              <div className="pb-2 border-b border-white/10">
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Board theme</h2>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((themeKey) => {
+                  const t = BOARD_THEMES[themeKey];
+                  const selected = preferences.boardTheme === themeKey;
+                  return (
+                    <button
+                      key={themeKey}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ boardTheme: themeKey })}
+                      className={`p-3 rounded-lg border text-left transition-colors cursor-pointer space-y-2.5 ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="grid grid-cols-2 h-10 rounded overflow-hidden border border-black/30">
+                        <span style={{ backgroundColor: t.light }} />
+                        <span style={{ backgroundColor: t.dark }} />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#ECEAE4]">{t.label}</span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#D4A04B] shrink-0" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Custom Piece Frame Selector */}
+            <section className="space-y-3">
+              <div className="pb-2 border-b border-white/10 flex items-baseline justify-between gap-4">
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+                  Custom piece frame
+                </h2>
+                <span className="text-xs text-[#9AA3B2]">Used for AI-created pieces</span>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {CUSTOM_FRAME_OPTIONS.map((opt) => {
+                  const selected = preferences.customFrame === opt.id;
+                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ customFrame: opt.id })}
+                      className={`p-4 rounded-lg border flex flex-col items-center gap-3 transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div
+                        className="w-16 h-16 rounded-md flex items-center justify-center p-1.5 border border-black/25"
+                        style={{ backgroundColor: activeBoard.dark }}
+                      >
+                        {sampleCustomPiece ? (
+                          <CustomPieceAvatar
+                            def={sampleCustomPiece}
+                            color="w"
+                            sizeClass="w-full h-full"
+                            frameOverride={opt.id}
+                          />
+                        ) : (
+                          <span
+                            className={`w-11 h-11 bg-[#161B22] border-2 border-[#F6F1E5] flex items-center justify-center text-xs font-mono font-bold text-[#ECEAE4] ${
+                              opt.id === 'square'
+                                ? 'rounded-xl'
+                                : opt.id === 'shield'
+                                ? 'rounded-t-md rounded-b-[45%]'
+                                : 'rounded-full'
+                            }`}
+                          >
+                            AI
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs font-semibold text-[#ECEAE4] flex items-center gap-1.5">
+                        {opt.label}
+                        {selected && <Check className="w-3.5 h-3.5 text-[#D4A04B]" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Display & Audio Toggles */}
+            <section className="space-y-2">
+              <div className="pb-2 border-b border-white/10">
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+                  Display & audio
+                </h2>
+              </div>
+              <div className="bg-[#1B212A] border border-white/10 rounded-lg px-5 divide-y divide-white/8">
+                <ToggleRow
+                  label="Show board coordinates"
+                  description="Display file letters (a–h) and rank numbers (1–8) along the board edges."
+                  checked={preferences.showCoordinates}
+                  onChange={(next) => onUpdatePreferences({ showCoordinates: next })}
+                />
+                <ToggleRow
+                  label="Show painted tile effects"
+                  description="Render custom ability square tints, labels, turn counters, and hazard markers."
+                  checked={preferences.showTileEffects}
+                  onChange={(next) => onUpdatePreferences({ showTileEffects: next })}
+                />
+                <ToggleRow
+                  label="Sound effects"
+                  description="Play move, capture, check, and ability audio cues during matches."
+                  checked={preferences.soundEnabled}
+                  onChange={(next) => onUpdatePreferences({ soundEnabled: next })}
+                  icon={
+                    preferences.soundEnabled ? (
+                      <Volume2 className="w-4 h-4 text-[#D4A04B]" />
+                    ) : (
+                      <VolumeX className="w-4 h-4 text-[#9AA3B2]" />
+                    )
+                  }
+                />
+              </div>
+              <p className="text-xs text-[#6E7887] pt-1">
+                Preferences save automatically in this browser.
+              </p>
+            </section>
+          </div>
+
+          {/* Right column: Live 4x4 Preview Board */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">Live preview</h2>
+              <span className="text-xs text-[#9AA3B2]">
+                {PIECE_SETS.find((p) => p.id === preferences.pieceSet)?.label}
+              </span>
+            </div>
+
+            {(() => {
+              const t = BOARD_THEMES[preferences.boardTheme];
+              const files = ['c', 'd', 'e', 'f'];
+              const ranks = [5, 4, 3, 2];
+              const pieceAt = (r: number, f: string): { type: StandardPieceType; color: 'w' | 'b' } | 'custom' | null => {
+                if (r === 5 && f === 'd') return { type: 'k', color: 'b' };
+                if (r === 5 && f === 'e') return { type: 'n', color: 'b' };
+                if (r === 4 && f === 'c') return { type: 'r', color: 'b' };
+                if (r === 3 && f === 'e') return 'custom';
+                if (r === 2 && f === 'd') return { type: 'q', color: 'w' };
+                if (r === 2 && f === 'f') return { type: 'k', color: 'w' };
+                if (r === 2 && f === 'c') return { type: 'p', color: 'w' };
+                return null;
+              };
+              const tileAt = (r: number, f: string): { color: string; label: string; hazard?: boolean; turns: string } | null => {
+                if (!preferences.showTileEffects) return null;
+                if (r === 4 && f === 'd') return { color: '#DC2626', label: 'Fallout', hazard: true, turns: '3' };
+                if (r === 4 && f === 'e') return { color: '#DC2626', label: 'Fallout', hazard: true, turns: '3' };
+                if (r === 3 && f === 'c') return { color: '#0EA5E9', label: 'Frozen', turns: '2' };
+                return null;
+              };
+
+              return (
+                <div className="bg-[#1B212A] border border-white/10 rounded-lg p-4 space-y-3">
+                  <div className="grid grid-cols-4 aspect-square rounded-md overflow-hidden border border-black/40 shadow-lg">
+                    {ranks.map((rank, rIdx) =>
+                      files.map((file, fIdx) => {
+                        const isLight = (rIdx + fIdx) % 2 === 0;
+                        const item = pieceAt(rank, file);
+                        const tile = tileAt(rank, file);
+                        return (
+                          <div
+                            key={`${file}${rank}`}
+                            className="relative flex items-center justify-center p-1.5"
+                            style={{ backgroundColor: isLight ? t.light : t.dark }}
+                            title={tile ? `${tile.label}${tile.hazard ? ' (Hazard)' : ''} · ${tile.turns}t left` : undefined}
+                          >
+                            {tile && (
+                              <div
+                                className="absolute inset-0 pointer-events-none"
+                                style={{
+                                  backgroundColor: `${tile.color}55`,
+                                  boxShadow: `inset 0 0 0 2px ${tile.color}CC`,
+                                }}
+                              >
+                                <span
+                                  className="absolute top-0.5 right-1 text-[9px] font-mono font-bold text-white leading-none drop-shadow"
+                                >
+                                  {tile.turns}
+                                </span>
+                                {tile.hazard && (
+                                  <span
+                                    className="absolute bottom-0.5 left-1 text-[9px] font-mono font-bold leading-none drop-shadow"
+                                    style={{ color: '#FEF08A' }}
+                                  >
+                                    !
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {preferences.showCoordinates && fIdx === 0 && (
+                              <span
+                                className="absolute top-0.5 left-1 text-[9px] font-mono font-semibold leading-none select-none"
+                                style={{ color: isLight ? t.lightCoord : t.darkCoord }}
+                              >
+                                {rank}
+                              </span>
+                            )}
+                            {preferences.showCoordinates && rIdx === 3 && (
+                              <span
+                                className="absolute bottom-0.5 right-1 text-[9px] font-mono font-semibold leading-none select-none"
+                                style={{ color: isLight ? t.lightCoord : t.darkCoord }}
+                              >
+                                {file}
+                              </span>
+                            )}
+
+                            <div className="relative z-10 w-full h-full flex items-center justify-center">
+                              {item === 'custom' && sampleCustomPiece ? (
+                                <CustomPieceAvatar
+                                  def={sampleCustomPiece}
+                                  color="w"
+                                  sizeClass="w-full h-full"
+                                  frameOverride={preferences.customFrame}
+                                />
+                              ) : item && item !== 'custom' ? (
+                                <StandardPieceSvg
+                                  type={item.type}
+                                  color={item.color}
+                                  className="w-[88%] h-[88%]"
+                                  styleOverride={preferences.pieceSet}
+                                />
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      }),
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[#9AA3B2]">
+                    <span>{t.label} board</span>
+                    <span>
+                      {preferences.showTileEffects ? 'Fallout & Frozen tiles shown' : 'Tile effects hidden'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+          </aside>
+        </div>
+      ) : (
+        <>
       {authError && (
         <div className="p-3.5 rounded-md bg-red-500/12 border border-red-500/35 text-xs text-red-200">
           {authError}
@@ -383,6 +812,8 @@ export function AccountView({
             </section>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

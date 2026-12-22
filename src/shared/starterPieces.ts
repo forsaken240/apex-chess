@@ -32,6 +32,10 @@ export const STARTER_CUSTOM_PIECES: CustomPieceDef[] = [
         cooldown: 0,
         maxUses: 1,
         vfxColor: '#EF4444',
+        tileColor: '#DC2626',
+        tileDuration: 4,
+        tileLabel: 'Fallout',
+        tileKind: 'scorch',
       },
       {
         id: 'nuke-9x9-death',
@@ -46,6 +50,10 @@ export const STARTER_CUSTOM_PIECES: CustomPieceDef[] = [
         cooldown: 0,
         maxUses: 0,
         vfxColor: '#F97316',
+        tileColor: '#EA580C',
+        tileDuration: 4,
+        tileLabel: 'Scorched',
+        tileKind: 'scorch',
       },
     ],
     promptHistory: [
@@ -82,6 +90,10 @@ export const STARTER_CUSTOM_PIECES: CustomPieceDef[] = [
         cooldown: 1,
         maxUses: 0,
         vfxColor: '#F59E0B',
+        tileColor: '#F59E0B',
+        tileDuration: 2,
+        tileLabel: 'Seared',
+        tileKind: 'scorch',
       },
       {
         id: 'prism-shield',
@@ -159,6 +171,10 @@ export const STARTER_CUSTOM_PIECES: CustomPieceDef[] = [
         power: 1,
         affectsAllies: false,
         vfxColor: '#38BDF8',
+        tileColor: '#0EA5E9',
+        tileDuration: 2,
+        tileLabel: 'Frozen',
+        tileKind: 'freeze',
       },
     ],
     promptHistory: [

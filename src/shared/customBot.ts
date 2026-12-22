@@ -111,6 +111,14 @@ export function evaluatePosition(state: GameState, perspective: PieceColor): num
     for (const pt of state.pocket[opp]) score -= BASE_VALUE[pt] * 0.85;
   }
 
+  if (state.tileEffects) {
+    for (const tile of Object.values(state.tileEffects)) {
+      if (!tile.sourceColor) continue;
+      const bonus = tile.damageEnemies ? 65 : 20;
+      score += tile.sourceColor === perspective ? bonus : -bonus;
+    }
+  }
+
   return score;
 }
 

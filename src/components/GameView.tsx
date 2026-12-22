@@ -57,6 +57,10 @@ interface GameViewProps {
   drawOfferBy?: PieceColor | null;
   chat?: ChatMessage[];
   theme: BoardTheme;
+  showCoordinates?: boolean;
+  showTileEffects?: boolean;
+  soundEnabled?: boolean;
+  onToggleSound?: (enabled: boolean) => void;
   onChangeTheme: (t: BoardTheme) => void;
   onLocalStateUpdate: (next: GameState, mover: PieceColor) => void;
   onWsMove: (from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => void;
@@ -93,6 +97,10 @@ export function GameView({
   drawOfferBy,
   chat = [],
   theme,
+  showCoordinates = true,
+  showTileEffects = true,
+  soundEnabled,
+  onToggleSound,
   onChangeTheme,
   onLocalStateUpdate,
   onWsMove,
@@ -108,7 +116,8 @@ export function GameView({
   onExit,
 }: GameViewProps) {
   const [flipped, setFlipped] = useState(playerRole === 'b');
-  const [muted, setMuted] = useState(soundEngine.muted);
+  const [localMuted, setLocalMuted] = useState(soundEngine.muted);
+  const muted = soundEnabled !== undefined ? !soundEnabled : localMuted;
   const [selectedSquare, setSelectedSquare] = useState<SquareCoord | null>(null);
   const [inspectedSquare, setInspectedSquare] = useState<SquareCoord | null>(null);
   const [activeAbility, setActiveAbility] = useState<{ piecePos: SquareCoord; ability: CustomAbility } | null>(null);
@@ -596,9 +605,10 @@ export function GameView({
           <button
             type="button"
             onClick={() => {
-              const next = !muted;
-              soundEngine.muted = next;
-              setMuted(next);
+              const nextMuted = !muted;
+              soundEngine.muted = nextMuted;
+              setLocalMuted(nextMuted);
+              onToggleSound?.(!nextMuted);
             }}
             className="p-1.5 bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
             title={muted ? 'Unmute audio' : 'Mute audio'}
@@ -637,6 +647,8 @@ export function GameView({
                 game={game}
                 flipped={flipped}
                 theme={theme}
+                showCoordinates={showCoordinates}
+                showTileEffects={showTileEffects}
                 canInteract={canInteract}
                 selectedSquare={selectedSquare}
                 legalMovesForSelected={legalMovesForSelected}

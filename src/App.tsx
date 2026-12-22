@@ -21,7 +21,9 @@ import {
   type SquareCoord,
   type StandardPieceType,
   type TimeControl,
+  type UserPreferences,
 } from './shared/types';
+import { soundEngine } from './game/soundEngine';
 import {
   auth,
   googleProvider,
@@ -64,6 +66,7 @@ import {
 } from './lib/firestoreRooms';
 import { AccountView } from './components/AccountView';
 import { BoardEditor } from './components/BoardEditor';
+import { PieceAppearanceProvider } from './components/ChessPieces';
 import type { BotArmyPreset } from './components/CustomLoadoutEditor';
 import { GameView } from './components/GameView';
 import { LobbyView } from './components/LobbyView';
@@ -73,8 +76,39 @@ const STORAGE_PIECES_KEY = 'apex_chess_custom_pieces_v1';
 const STORAGE_LOADOUT_KEY = 'apex_chess_loadout_v1';
 const STORAGE_NAME_KEY = 'apex_chess_player_name_v1';
 const STORAGE_THEME_KEY = 'apex_chess_theme_v1';
+const STORAGE_PREFS_KEY = 'apex_chess_prefs_v1';
 
 const STORAGE_POSITIONS_KEY = 'apex_chess_saved_positions_v1';
+
+const DEFAULT_PREFERENCES: UserPreferences = {
+  pieceSet: 'classic',
+  boardTheme: 'walnut',
+  customFrame: 'circle',
+  showCoordinates: true,
+  showTileEffects: true,
+  soundEnabled: true,
+};
+
+function loadSavedPreferences(): UserPreferences {
+  try {
+    const legacyTheme = localStorage.getItem(STORAGE_THEME_KEY) as BoardTheme | null;
+    const raw = localStorage.getItem(STORAGE_PREFS_KEY);
+    if (!raw) {
+      return legacyTheme ? { ...DEFAULT_PREFERENCES, boardTheme: legacyTheme } : DEFAULT_PREFERENCES;
+    }
+    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    return {
+      pieceSet: parsed.pieceSet ?? DEFAULT_PREFERENCES.pieceSet,
+      boardTheme: parsed.boardTheme ?? legacyTheme ?? DEFAULT_PREFERENCES.boardTheme,
+      customFrame: parsed.customFrame ?? DEFAULT_PREFERENCES.customFrame,
+      showCoordinates: parsed.showCoordinates ?? DEFAULT_PREFERENCES.showCoordinates,
+      showTileEffects: parsed.showTileEffects ?? DEFAULT_PREFERENCES.showTileEffects,
+      soundEnabled: parsed.soundEnabled ?? DEFAULT_PREFERENCES.soundEnabled,
+    };
+  } catch {
+    return DEFAULT_PREFERENCES;
+  }
+}
 
 type View = 'lobby' | 'game' | 'forge' | 'editor' | 'account';
 
@@ -131,13 +165,19 @@ export default function App() {
       return 'Guest';
     }
   });
-  const [theme, setTheme] = useState<BoardTheme>(() => {
-    try {
-      return (localStorage.getItem(STORAGE_THEME_KEY) as BoardTheme) || 'walnut';
-    } catch {
-      return 'walnut';
-    }
-  });
+  const [preferences, setPreferences] = useState<UserPreferences>(loadSavedPreferences);
+  const theme = preferences.boardTheme;
+
+  const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
+    setPreferences((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const setTheme = useCallback(
+    (nextTheme: BoardTheme) => {
+      updatePreferences({ boardTheme: nextTheme });
+    },
+    [updatePreferences],
+  );
 
   // Local / Stockfish match state
   const [opponentType, setOpponentType] = useState<OpponentType>('stockfish');
@@ -337,12 +377,14 @@ export default function App() {
   }, [playerName]);
 
   useEffect(() => {
+    soundEngine.muted = !preferences.soundEnabled;
     try {
-      localStorage.setItem(STORAGE_THEME_KEY, theme);
+      localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify(preferences));
+      localStorage.setItem(STORAGE_THEME_KEY, preferences.boardTheme);
     } catch {
       // ignore
     }
-  }, [theme]);
+  }, [preferences]);
 
   // Clean up room listener on unmount
   useEffect(() => {
@@ -817,6 +859,10 @@ export default function App() {
   ]);
 
   return (
+    <PieceAppearanceProvider
+      pieceSet={preferences.pieceSet}
+      customFrame={preferences.customFrame}
+    >
     <div className="min-h-screen bg-[#13171D] text-[#ECEAE4] flex flex-col">
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-40 bg-[#13171D]/95 backdrop-blur border-b border-white/10">
@@ -972,6 +1018,9 @@ export default function App() {
             leaderboard={leaderboard}
             isLoadingData={isLoadingAccountData}
             authError={authError}
+            preferences={preferences}
+            sampleCustomPiece={customPieces[0]}
+            onUpdatePreferences={updatePreferences}
             onSignIn={handleGoogleSignIn}
             onSignOut={handleSignOut}
             onUpdateDisplayName={handleUpdateProfileName}
@@ -996,6 +1045,10 @@ export default function App() {
             drawOfferBy={roomSnapshot?.drawOfferBy}
             chat={roomSnapshot?.chat}
             theme={theme}
+            showCoordinates={preferences.showCoordinates}
+            showTileEffects={preferences.showTileEffects}
+            soundEnabled={preferences.soundEnabled}
+            onToggleSound={(enabled) => updatePreferences({ soundEnabled: enabled })}
             onChangeTheme={setTheme}
             onLocalStateUpdate={handleLocalStateUpdate}
             onWsMove={(from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => {
@@ -1080,5 +1133,6 @@ export default function App() {
         </div>
       </footer>
     </div>
+    </PieceAppearanceProvider>
   );
 }

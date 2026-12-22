@@ -1,6 +1,7 @@
 import type {
   ActiveAbilityRequest,
   BoardPiece,
+  BoardTileEffect,
   CastlingRights,
   ChessMode,
   CustomAbility,
@@ -11,8 +12,24 @@ import type {
   PieceColor,
   SquareCoord,
   StandardPieceType,
+  TilePattern,
   VisualEffect,
 } from './types';
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function normalizeHexColor(val: string | undefined, fallback = '#D4A04B'): string {
+  if (!val || typeof val !== 'string') return fallback;
+  const trimmed = val.trim();
+  if (HEX_COLOR_RE.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const r = trimmed[1];
+    const g = trimmed[2];
+    const b = trimmed[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback;
+}
 
 let _uidCounter = 1;
 export function nextId(prefix = 'p'): string {
@@ -66,6 +83,9 @@ export function cloneState(state: GameState): GameState {
     },
     history: state.history.map((h) => ({ ...h })),
     effects: [],
+    tileEffects: state.tileEffects
+      ? Object.fromEntries(Object.entries(state.tileEffects).map(([k, v]) => [k, { ...v }]))
+      : undefined,
     lastMove: state.lastMove ? { from: { ...state.lastMove.from }, to: { ...state.lastMove.to } } : null,
     positionCounts: state.positionCounts ? { ...state.positionCounts } : undefined,
   };
@@ -710,6 +730,83 @@ function getBlastSquares(center: SquareCoord, size: number): SquareCoord[] {
   return res;
 }
 
+function getPatternSquares(
+  center: SquareCoord,
+  size: number,
+  pattern: TilePattern = 'square',
+  origin?: SquareCoord,
+): SquareCoord[] {
+  const clampedSize = Math.min(15, Math.max(1, Math.round(size || 3)));
+  const half = Math.floor(clampedSize / 2);
+  const res: SquareCoord[] = [];
+
+  if (pattern === 'line' && origin) {
+    const dr = Math.sign(center.rank - origin.rank);
+    const df = Math.sign(center.file - origin.file);
+    if (dr !== 0 || df !== 0) {
+      for (let i = 1; i <= clampedSize; i++) {
+        const r = origin.rank + dr * i;
+        const f = origin.file + df * i;
+        if (!inBounds(r, f)) break;
+        res.push({ rank: r, file: f });
+      }
+      return res;
+    }
+  }
+
+  for (let dr = -half; dr <= half; dr++) {
+    for (let df = -half; df <= half; df++) {
+      const r = center.rank + dr;
+      const f = center.file + df;
+      if (!inBounds(r, f)) continue;
+      if (pattern === 'cross' && dr !== 0 && df !== 0) continue;
+      if (pattern === 'checker' && (Math.abs(dr + df) % 2 !== 0)) continue;
+      if (pattern === 'ring' && Math.max(Math.abs(dr), Math.abs(df)) !== half) continue;
+      res.push({ rank: r, file: f });
+    }
+  }
+  return res;
+}
+
+function paintSquaresOnBoard(
+  state: GameState,
+  squares: SquareCoord[],
+  ability: CustomAbility,
+  ownerColor: PieceColor,
+  fallbackColor: string,
+  defaultDuration: number,
+): void {
+  const color = normalizeHexColor(ability.tileColor, fallbackColor);
+  const duration =
+    ability.tileDuration !== undefined && Number.isFinite(ability.tileDuration)
+      ? Math.max(0, Math.min(40, Math.round(ability.tileDuration)))
+      : defaultDuration;
+  const label = (ability.tileLabel || ability.name || '').trim().slice(0, 28) || undefined;
+  const kind =
+    ability.tileKind ??
+    (ability.type === 'freeze'
+      ? 'freeze'
+      : ability.type === 'area_blast' || ability.type === 'line_laser' || ability.type === 'global_strike'
+      ? 'scorch'
+      : ability.type === 'aura_buff'
+      ? 'buff'
+      : 'paint');
+
+  state.tileEffects = state.tileEffects ?? {};
+  for (const sq of squares) {
+    if (!inBounds(sq.rank, sq.file)) continue;
+    const entry: BoardTileEffect = {
+      color,
+      label,
+      kind,
+      turnsRemaining: duration,
+      sourceColor: ownerColor,
+      damageEnemies: Boolean(ability.damageEnemiesOnTile),
+    };
+    state.tileEffects[`${sq.rank},${sq.file}`] = entry;
+  }
+}
+
 export function previewAbilityTargets(
   state: GameState,
   piecePos: SquareCoord,
@@ -723,8 +820,13 @@ export function previewAbilityTargets(
   const maxRange = ability.range && ability.range > 0 ? ability.range : 8;
   const targets: SquareCoord[] = [];
 
-  if (ability.type === 'area_blast' || ability.type === 'freeze' || ability.type === 'push_pull') {
-    // Can detonate right on self OR any square within range
+  if (
+    ability.type === 'area_blast' ||
+    ability.type === 'freeze' ||
+    ability.type === 'push_pull' ||
+    ability.type === 'paint_tiles'
+  ) {
+    // Can detonate / paint right on self OR any square within range
     for (let r = 0; r < 8; r++) {
       for (let f = 0; f < 8; f++) {
         const dist = Math.max(Math.abs(r - piecePos.rank), Math.abs(f - piecePos.file));
@@ -804,8 +906,12 @@ export function previewAbilityAffectedSquares(
   ability: CustomAbility,
   hoverTarget: SquareCoord,
 ): SquareCoord[] {
+  if (ability.type === 'paint_tiles') {
+    const size = ability.tilePattern === 'line' ? ability.range ?? 8 : ability.size ?? 3;
+    return getPatternSquares(hoverTarget, size, ability.tilePattern ?? 'square', piecePos);
+  }
   if (ability.type === 'area_blast' || ability.type === 'freeze' || ability.type === 'push_pull') {
-    return getBlastSquares(hoverTarget, ability.size ?? 3);
+    return getPatternSquares(hoverTarget, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos);
   }
   if (ability.type === 'line_laser') {
     const dr = Math.sign(hoverTarget.rank - piecePos.rank);
@@ -1002,7 +1108,7 @@ function executeAbilityEffect(
   switch (ability.type) {
     case 'area_blast': {
       const size = ability.size ?? 3;
-      const squares = getBlastSquares(center, size);
+      const squares = getPatternSquares(center, size, ability.tilePattern ?? 'square', piecePos);
       let kills = 0;
       // Record blast VFX first
       effects.push({
@@ -1028,6 +1134,9 @@ function executeAbilityEffect(
           triggerDeath: !(sq.rank === piecePos.rank && sq.file === piecePos.file),
         });
         if (killed) kills++;
+      }
+      if (ability.tileColor) {
+        paintSquaresOnBoard(state, squares, ability, piece.color, vfxColor, 3);
       }
       tag = `${size}×${size} BLAST (${kills})`;
       break;
@@ -1071,6 +1180,9 @@ function executeAbilityEffect(
         label: `BEAM (${kills})`,
         createdAt: Date.now(),
       });
+      if (ability.tileColor && beamSquares.length > 0) {
+        paintSquaresOnBoard(state, beamSquares, ability, piece.color, vfxColor, 2);
+      }
       tag = `BEAM (${kills})`;
       break;
     }
@@ -1124,7 +1236,7 @@ function executeAbilityEffect(
     case 'freeze': {
       const size = ability.size ?? 3;
       const turns = ability.power ?? 1;
-      const squares = getBlastSquares(center, size);
+      const squares = getPatternSquares(center, size, ability.tilePattern ?? 'square', piecePos);
       let count = 0;
       for (const sq of squares) {
         const occ = state.board[sq.rank][sq.file];
@@ -1133,6 +1245,9 @@ function executeAbilityEffect(
         if (occ.color === piece.color && !ability.affectsAllies) continue;
         occ.frozenTurns = Math.max(occ.frozenTurns, turns);
         count++;
+      }
+      if (ability.tileColor) {
+        paintSquaresOnBoard(state, squares, ability, piece.color, '#38BDF8', turns);
       }
       if (count > 0 || ability.trigger === 'activated') {
         effects.push({
@@ -1402,7 +1517,7 @@ function executeAbilityEffect(
 
     case 'aura_buff': {
       const size = ability.size ?? 3;
-      const squares = getBlastSquares(piecePos, size);
+      const squares = getPatternSquares(piecePos, size, ability.tilePattern ?? 'square', piecePos);
       let buffed = 0;
       for (const sq of squares) {
         const occ = state.board[sq.rank][sq.file];
@@ -1411,6 +1526,9 @@ function executeAbilityEffect(
           occ.auraBuffed = true;
           buffed++;
         }
+      }
+      if (ability.tileColor) {
+        paintSquaresOnBoard(state, squares, ability, piece.color, vfxColor, 4);
       }
       effects.push({
         id: nextId('fx'),
@@ -1421,6 +1539,40 @@ function executeAbilityEffect(
         createdAt: Date.now(),
       });
       tag = `AURA (${buffed})`;
+      break;
+    }
+
+    case 'paint_tiles': {
+      const pattern = ability.tilePattern ?? 'square';
+      const size = pattern === 'line' ? ability.range ?? 8 : ability.size ?? 3;
+      const squares = getPatternSquares(center, size, pattern, piecePos);
+      const color = normalizeHexColor(ability.tileColor, vfxColor);
+      paintSquaresOnBoard(state, squares, ability, piece.color, color, 4);
+      let hazardsHit = 0;
+      if (ability.damageEnemiesOnTile) {
+        for (const sq of squares) {
+          const occ = state.board[sq.rank][sq.file];
+          if (!occ || occ.color === piece.color) continue;
+          if (sq.rank === piecePos.rank && sq.file === piecePos.file && !ability.affectsSelf) continue;
+          const killed = destroyPiece(state, sq, {
+            byBlast: true,
+            canKillKing: Boolean(ability.canKillKing),
+            effects,
+          });
+          if (killed) hazardsHit++;
+        }
+      }
+      effects.push({
+        id: nextId('fx'),
+        kind: 'banner',
+        color,
+        squares,
+        label: ability.tileLabel
+          ? `${ability.tileLabel.toUpperCase()} (${squares.length})`
+          : `PAINTED (${squares.length})`,
+        createdAt: Date.now(),
+      });
+      tag = hazardsHit > 0 ? `TILES (${hazardsHit})` : `TILES (${squares.length})`;
       break;
     }
 
@@ -1436,6 +1588,23 @@ function executeAbilityEffect(
     }
   }
 
+  // Allow any other ability (teleport, convert, summon, revive, swap, push_pull, global_strike, chain_lightning)
+  // to also tint its affected/target square when the AI specifies tileColor.
+  if (
+    ability.tileColor &&
+    ability.type !== 'area_blast' &&
+    ability.type !== 'line_laser' &&
+    ability.type !== 'freeze' &&
+    ability.type !== 'aura_buff' &&
+    ability.type !== 'paint_tiles'
+  ) {
+    const fallbackSquares =
+      ability.type === 'push_pull'
+        ? getPatternSquares(center, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos)
+        : [center];
+    paintSquaresOnBoard(state, fallbackSquares, ability, piece.color, vfxColor, 3);
+  }
+
   return tag;
 }
 
@@ -1448,6 +1617,19 @@ function tickCooldownsAndFreeze(state: GameState, finishingColor: PieceColor): v
       if (p.abilityCooldowns) {
         for (const key of Object.keys(p.abilityCooldowns)) {
           if (p.abilityCooldowns[key] > 0) p.abilityCooldowns[key] -= 1;
+        }
+      }
+    }
+  }
+  // Tick down timed painted board tiles when the opponent finishes their turn
+  // so freshly placed tiles always remain visible for at least the full duration.
+  if (state.tileEffects) {
+    for (const [key, tile] of Object.entries(state.tileEffects)) {
+      if (tile.turnsRemaining > 0 && tile.sourceColor && tile.sourceColor !== finishingColor) {
+        if (tile.turnsRemaining <= 1) {
+          delete state.tileEffects[key];
+        } else {
+          tile.turnsRemaining -= 1;
         }
       }
     }
@@ -1604,6 +1786,21 @@ function applyMoveCore(
   // Half-move clock
   if (captured || (piece.type === 'p' && !piece.customId)) state.halfMoveClock = 0;
   else state.halfMoveClock += 1;
+
+  // Hazard painted tile check when an enemy piece lands on a lethal square
+  if (runEffects && state.tileEffects && state.board[destPos.rank][destPos.file] === piece) {
+    const destTile = state.tileEffects[`${destPos.rank},${destPos.file}`];
+    if (destTile?.damageEnemies && destTile.sourceColor && destTile.sourceColor !== piece.color) {
+      const killed = destroyPiece(state, destPos, {
+        byBlast: true,
+        canKillKing: true,
+        effects,
+      });
+      if (killed) {
+        specialTag = destTile.label ? `${destTile.label.toUpperCase()} KO` : 'HAZARD KO';
+      }
+    }
+  }
 
   // Trigger Custom Piece on_move / on_capture / passive reach abilities
   if (runEffects && piece.customId && state.board[destPos.rank][destPos.file] === piece) {

@@ -23,10 +23,10 @@ interface PieceForgeProps {
 }
 
 const EXAMPLE_PROMPTS = [
-  'Nuke: Kills every piece in a 9x9 square including kings when activated or captured. Can jump and teleport to any empty square.',
-  'Void Empress: Moves like a queen + knight, starts with 2 shields, fires piercing lasers in any direction, converts adjacent enemies, and gets an extra turn after capturing.',
-  'Storm Herald: Teleports onto enemies, chains lightning to 4 nearby enemy pieces, freezes a 5x5 zone for 2 turns, and summons pawns.',
-  'Immortal Vanguard: Cannot be captured or exploded, pushes nearby enemies back with a shockwave, and wins the game if it reaches rank 8.',
+  'Nuke: Kills every piece in a 9x9 square including kings when activated or captured, leaving glowing red Fallout squares for 4 turns. Can jump and teleport to any empty square.',
+  'Plague Alchemist: Moves like a bishop + knight. Paints a 3x3 cross of toxic lime-green Acid tiles that destroy enemy pieces stepping on them for 5 turns, and throws a global strike.',
+  'Frost Monarch: Freezes a 5x5 zone for 2 turns turning the squares icy sky blue, shields adjacent allies on golden blessed squares, and leaves a permanent frost trail when moving.',
+  'Void Painter: Teleports anywhere, paints a checkerboard of purple Void tiles across a 5x5 area forever, converts adjacent enemies, and gets an extra turn on capture.',
 ];
 
 async function resizeImageToDataUrl(file: File): Promise<string> {
@@ -436,7 +436,7 @@ export function PieceForge({
               rows={4}
               value={abilityPrompt}
               onChange={(e) => setAbilityPrompt(e.target.value)}
-              placeholder="Example: Kills every piece in a 9x9 square when detonated or captured. Can teleport anywhere empty, starts with a shield, and takes an extra turn after capturing."
+              placeholder="Example: Kills every piece in a 9x9 square and stains the squares red for 4 turns. Or paints a 5x5 purple checkerboard of deadly lava tiles."
               className="w-full px-3.5 py-2.5 text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] placeholder:text-[#667085] focus:border-[#D4A04B] outline-none resize-y"
             />
             <div className="flex flex-wrap gap-2 pt-1">
@@ -549,12 +549,26 @@ export function PieceForge({
                         </div>
                         <p className="text-[11px] text-[#9AA3B2] leading-snug">{ab.description}</p>
                         <p className="text-[10px] font-mono text-[#6E7887] tabular-nums">
-                          {ab.trigger.replace('_', ' ')} · {ab.type.replace('_', ' ')}
+                          {ab.trigger.replace('_', ' ')} · {ab.type.replace(/_/g, ' ')}
                           {ab.size ? ` · ${ab.size}x${ab.size}` : ''}
+                          {ab.tilePattern && ab.tilePattern !== 'square' ? ` · ${ab.tilePattern}` : ''}
                           {ab.power ? ` · x${ab.power}` : ''}
                           {ab.maxUses ? ` · ${ab.maxUses} use(s)` : ' · unlimited uses'}
                           {ab.canKillKing ? ' · kills king' : ''}
                         </p>
+                        {ab.tileColor && (
+                          <p className="text-[10px] text-[#CFD5DF] flex items-center gap-1.5 pt-0.5">
+                            <span
+                              className="inline-block w-2.5 h-2.5 rounded-[2px] border border-white/25 shrink-0"
+                              style={{ backgroundColor: ab.tileColor }}
+                            />
+                            <span>
+                              Colors board {ab.tileLabel ? `“${ab.tileLabel}” ` : ''}
+                              ({ab.tileDuration === 0 ? 'permanent' : `${ab.tileDuration ?? 3}t`})
+                              {ab.damageEnemiesOnTile ? ' · hazard KO' : ''}
+                            </span>
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"

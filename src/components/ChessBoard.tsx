@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   FILES,
   isInCheck,
+  normalizeHexColor,
   previewAbilityAffectedSquares,
   previewAbilityTargets,
 } from '../shared/chessEngine';
@@ -67,6 +68,8 @@ interface ChessBoardProps {
   onPromotionSelect: (piece: StandardPieceType) => void;
   pendingPromotion: { from: SquareCoord; to: SquareCoord; color: PieceColor } | null;
   onPromotionCancel: () => void;
+  showCoordinates?: boolean;
+  showTileEffects?: boolean;
 }
 
 export function ChessBoard({
@@ -85,6 +88,8 @@ export function ChessBoard({
   onPromotionSelect,
   pendingPromotion,
   onPromotionCancel,
+  showCoordinates = true,
+  showTileEffects = true,
 }: ChessBoardProps) {
   const [hoverSquare, setHoverSquare] = useState<SquareCoord | null>(null);
   const [dragFrom, setDragFrom] = useState<SquareCoord | null>(null);
@@ -174,11 +179,19 @@ export function ChessBoard({
             const isAbilityPreview = abilityPreviewSet.has(key);
             const isChecked = checkedKingKey === key;
             const fxHit = effectSquaresMap.get(key);
+            const tileEffect = showTileEffects ? game.tileEffects?.[key] : undefined;
+            const safeTileColor = tileEffect ? normalizeHexColor(tileEffect.color, '') : '';
+            const tileTitle = tileEffect
+              ? `${tileEffect.label || 'Effect'}${tileEffect.damageEnemies ? ' (Hazard)' : ''} · ${
+                  tileEffect.turnsRemaining === 0 ? 'Permanent' : `${tileEffect.turnsRemaining}t left`
+                }`
+              : undefined;
 
             return (
               <div
                 key={key}
                 data-square={`${FILES[file]}${rank + 1}`}
+                title={tileTitle}
                 style={{
                   backgroundColor: isLight ? palette.light : palette.dark,
                 }}
@@ -201,6 +214,41 @@ export function ChessBoard({
                 {/* KOTH Hill subtle marker */}
                 {isHill(rank, file) && (
                   <div className="absolute inset-0 border-2 border-[#D4A04B]/65 bg-[#D4A04B]/12 pointer-events-none" />
+                )}
+
+                {/* AI Ability Painted Board Square Color */}
+                {safeTileColor && tileEffect && (
+                  <div
+                    className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+                    style={{
+                      backgroundColor: `${safeTileColor}${tileEffect.damageEnemies ? '78' : '58'}`,
+                      boxShadow: tileEffect.damageEnemies
+                        ? `inset 0 0 0 2px ${safeTileColor}CC`
+                        : `inset 0 0 0 1px ${safeTileColor}99`,
+                    }}
+                  >
+                    {tileEffect.turnsRemaining > 0 && (
+                      <span
+                        className="absolute top-0.5 right-1 text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] tabular-nums"
+                      >
+                        {tileEffect.turnsRemaining}t
+                      </span>
+                    )}
+                    {tileEffect.turnsRemaining === 0 && (
+                      <span
+                        className="absolute top-0.5 right-1 text-[9px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                      >
+                        ∞
+                      </span>
+                    )}
+                    {tileEffect.damageEnemies && (
+                      <span
+                        className="absolute bottom-0.5 left-1 text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                      >
+                        !
+                      </span>
+                    )}
+                  </div>
                 )}
 
                 {/* Racing Kings goal rank marker */}
@@ -257,7 +305,7 @@ export function ChessBoard({
                 )}
 
                 {/* Coordinates */}
-                {fIdx === 0 && (
+                {showCoordinates && fIdx === 0 && (
                   <span
                     className="absolute top-0.5 left-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
@@ -265,7 +313,7 @@ export function ChessBoard({
                     {rank + 1}
                   </span>
                 )}
-                {rIdx === 7 && (
+                {showCoordinates && rIdx === 7 && (
                   <span
                     className="absolute bottom-0.5 right-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}

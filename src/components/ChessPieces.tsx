@@ -1,28 +1,87 @@
-import { useState } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Shield, Snowflake, Sparkles } from 'lucide-react';
-import type { BoardPiece, CustomPieceDef, PieceColor, StandardPieceType } from '../shared/types';
+import type {
+  BoardPiece,
+  CustomPieceDef,
+  CustomPieceFrame,
+  PieceColor,
+  PieceSetStyle,
+  StandardPieceType,
+} from '../shared/types';
 
-export function StandardPieceSvg({
+export const PIECE_SETS: Array<{
+  id: PieceSetStyle;
+  label: string;
+  description: string;
+}> = [
+  { id: 'classic', label: 'Classic Staunton', description: 'Warm ivory and charcoal tournament silhouettes.' },
+  { id: 'modern', label: 'Modern Geometric', description: 'Bold flat architectural vector pieces.' },
+  { id: 'obsidian', label: 'Obsidian & Brass', description: 'Porcelain and onyx trimmed in warm gold.' },
+  { id: 'royal', label: 'Royal Marble', description: 'Cool alabaster and midnight sapphire tones.' },
+  { id: 'alpha', label: 'Monogram Discs', description: 'High-contrast serif letter tokens for rapid play.' },
+];
+
+export const CUSTOM_FRAME_OPTIONS: Array<{
+  id: CustomPieceFrame;
+  label: string;
+}> = [
+  { id: 'circle', label: 'Medallion' },
+  { id: 'square', label: 'Rounded Tile' },
+  { id: 'shield', label: 'Crest' },
+];
+
+interface PieceAppearanceValue {
+  pieceSet: PieceSetStyle;
+  customFrame: CustomPieceFrame;
+}
+
+const PieceAppearanceContext = createContext<PieceAppearanceValue>({
+  pieceSet: 'classic',
+  customFrame: 'circle',
+});
+
+export function PieceAppearanceProvider({
+  pieceSet,
+  customFrame,
+  children,
+}: PieceAppearanceValue & { children: ReactNode }) {
+  return (
+    <PieceAppearanceContext.Provider value={{ pieceSet, customFrame }}>
+      {children}
+    </PieceAppearanceContext.Provider>
+  );
+}
+
+export function usePieceAppearance(): PieceAppearanceValue {
+  return useContext(PieceAppearanceContext);
+}
+
+const MONOGRAM_LABEL: Record<StandardPieceType, string> = {
+  k: 'K',
+  q: 'Q',
+  r: 'R',
+  b: 'B',
+  n: 'N',
+  p: 'P',
+};
+
+function StauntonPaths({
   type,
+  fill,
+  stroke,
+  accent,
+  strokeW,
   color,
-  className = 'w-full h-full',
 }: {
   type: StandardPieceType;
+  fill: string;
+  stroke: string;
+  accent: string;
+  strokeW: number;
   color: PieceColor;
-  className?: string;
 }) {
-  const fill = color === 'w' ? '#F6F1E5' : '#1E232B';
-  const stroke = color === 'w' ? '#231F1B' : '#EAE4D7';
-  const accent = color === 'w' ? '#D6CBB4' : '#353E4B';
-  const strokeW = color === 'w' ? 1.75 : 1.45;
-
   return (
-    <svg
-      viewBox="0 0 45 45"
-      className={className}
-      style={{ filter: color === 'w' ? 'drop-shadow(0 2px 2px rgba(0,0,0,0.32))' : 'drop-shadow(0 2px 3px rgba(0,0,0,0.5))' }}
-      aria-hidden="true"
-    >
+    <>
       {type === 'p' && (
         <g stroke={stroke} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round">
           <path
@@ -48,16 +107,31 @@ export function StandardPieceSvg({
             d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3"
             fill={fill}
           />
-          <circle cx="15" cy="15.5" r="0.8" fill={stroke} />
-          <path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z" fill={accent} stroke="none" />
+          <circle cx="15" cy="15.5" r="0.85" fill={stroke} />
+          <path
+            d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z"
+            fill={accent}
+            stroke="none"
+          />
         </g>
       )}
       {type === 'b' && (
         <g stroke={stroke} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.94 3-2 3-2z" fill={fill} />
-          <path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z" fill={fill} />
+          <path
+            d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.94 3-2 3-2z"
+            fill={fill}
+          />
+          <path
+            d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"
+            fill={fill}
+          />
           <circle cx="22.5" cy="8" r="2.5" fill={fill} />
-          <path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" fill="none" stroke={color === 'w' ? stroke : accent} strokeWidth={1.5} />
+          <path
+            d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5"
+            fill="none"
+            stroke={color === 'w' ? stroke : accent}
+            strokeWidth={1.5}
+          />
         </g>
       )}
       {type === 'q' && (
@@ -75,20 +149,237 @@ export function StandardPieceSvg({
             d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"
             fill={fill}
           />
-          <path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none" stroke={accent} strokeWidth={1.35} />
+          <path
+            d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0"
+            fill="none"
+            stroke={accent}
+            strokeWidth={1.35}
+          />
         </g>
       )}
       {type === 'k' && (
         <g stroke={stroke} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round">
           <path d="M22.5 11.63V6M20 8h5" fill="none" strokeWidth={2.2} />
-          <path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill={fill} />
+          <path
+            d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"
+            fill={fill}
+          />
           <path
             d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"
             fill={fill}
           />
-          <path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0" fill="none" stroke={accent} strokeWidth={1.4} />
+          <path
+            d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0"
+            fill="none"
+            stroke={accent}
+            strokeWidth={1.4}
+          />
         </g>
       )}
+    </>
+  );
+}
+
+function ModernGeometricPaths({
+  type,
+  fill,
+  stroke,
+  accent,
+}: {
+  type: StandardPieceType;
+  fill: string;
+  stroke: string;
+  accent: string;
+}) {
+  return (
+    <g stroke={stroke} strokeWidth={1.7} strokeLinejoin="round" strokeLinecap="round">
+      {type === 'p' && (
+        <>
+          <circle cx="22.5" cy="14" r="5.5" fill={fill} />
+          <path d="M16.5 21h12l3 13h-18l3-13z" fill={fill} />
+          <rect x="11" y="34" width="23" height="5" rx="1.5" fill={accent} />
+        </>
+      )}
+      {type === 'r' && (
+        <>
+          <path d="M11 9h5v4h4V9h5v4h4V9h5v8H11V9z" fill={fill} />
+          <rect x="14" y="17" width="17" height="16" fill={fill} />
+          <rect x="10" y="33" width="25" height="6" rx="1.5" fill={accent} />
+          <line x1="17" y1="22" x2="28" y2="22" stroke={accent} strokeWidth={1.8} />
+        </>
+      )}
+      {type === 'n' && (
+        <>
+          <path d="M13 33L16 14l9-6 9 7-4 5-6-2-2 5 9 4v6H13z" fill={fill} />
+          <rect x="10" y="33" width="25" height="6" rx="1.5" fill={accent} />
+          <circle cx="22" cy="13.5" r="1.4" fill={stroke} stroke="none" />
+          <path d="M26 11l5 4" stroke={accent} strokeWidth={2} />
+        </>
+      )}
+      {type === 'b' && (
+        <>
+          <circle cx="22.5" cy="7.5" r="2.6" fill={accent} />
+          <path d="M22.5 10l9 13-5 10h-8l-5-10 9-13z" fill={fill} />
+          <path d="M19 18l7 7M26 18l-7 7" stroke={accent} strokeWidth={1.8} />
+          <rect x="10" y="33" width="25" height="6" rx="1.5" fill={accent} />
+        </>
+      )}
+      {type === 'q' && (
+        <>
+          <path d="M8 14l7 10 7.5-15L30 24l7-10-3 19H11L8 14z" fill={fill} />
+          <circle cx="8" cy="12" r="2.3" fill={accent} />
+          <circle cx="22.5" cy="7.5" r="2.5" fill={accent} />
+          <circle cx="37" cy="12" r="2.3" fill={accent} />
+          <rect x="10" y="33" width="25" height="6" rx="1.5" fill={accent} />
+        </>
+      )}
+      {type === 'k' && (
+        <>
+          <path d="M22.5 4.5v8M18.5 8.5h8" stroke={accent} strokeWidth={2.6} />
+          <path d="M12 16l10.5-3L33 16l-2.5 17h-16L12 16z" fill={fill} />
+          <path d="M15.5 23h14" stroke={accent} strokeWidth={2} />
+          <rect x="10" y="33" width="25" height="6" rx="1.5" fill={accent} />
+        </>
+      )}
+    </g>
+  );
+}
+
+export function StandardPieceSvg({
+  type,
+  color,
+  className = 'w-full h-full',
+  styleOverride,
+}: {
+  type: StandardPieceType;
+  color: PieceColor;
+  className?: string;
+  styleOverride?: PieceSetStyle;
+}) {
+  const ctx = usePieceAppearance();
+  const activeStyle = styleOverride ?? ctx.pieceSet;
+
+  if (activeStyle === 'alpha') {
+    const bg = color === 'w' ? '#F5F0E4' : '#181D24';
+    const fg = color === 'w' ? '#1A1F26' : '#E8C57B';
+    const ring = color === 'w' ? '#2B251E' : '#D4A04B';
+    return (
+      <svg
+        viewBox="0 0 45 45"
+        className={className}
+        style={{ filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.4))' }}
+        aria-hidden="true"
+      >
+        <circle cx="22.5" cy="22.5" r="18.5" fill={bg} stroke={ring} strokeWidth={2.2} />
+        <circle cx="22.5" cy="22.5" r="14.5" fill="none" stroke={ring} strokeOpacity={0.35} strokeWidth={1.1} />
+        <text
+          x="22.5"
+          y="29.5"
+          textAnchor="middle"
+          fill={fg}
+          fontFamily="Georgia, 'Times New Roman', serif"
+          fontWeight="700"
+          fontSize="21"
+        >
+          {MONOGRAM_LABEL[type]}
+        </text>
+      </svg>
+    );
+  }
+
+  if (activeStyle === 'modern') {
+    const fill = color === 'w' ? '#F8F6F1' : '#1A202C';
+    const stroke = color === 'w' ? '#1A202C' : '#E2E8F0';
+    const accent = color === 'w' ? '#CBD5E1' : '#475569';
+    return (
+      <svg
+        viewBox="0 0 45 45"
+        className={className}
+        style={{ filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.42))' }}
+        aria-hidden="true"
+      >
+        <ModernGeometricPaths type={type} fill={fill} stroke={stroke} accent={accent} />
+      </svg>
+    );
+  }
+
+  if (activeStyle === 'obsidian') {
+    const fill = color === 'w' ? '#F5F2EA' : '#111419';
+    const stroke = color === 'w' ? '#4A3817' : '#D4A04B';
+    const accent = color === 'w' ? '#C59A45' : '#8A6728';
+    return (
+      <svg
+        viewBox="0 0 45 45"
+        className={className}
+        style={{
+          filter:
+            color === 'w'
+              ? 'drop-shadow(0 2px 3px rgba(0,0,0,0.42))'
+              : 'drop-shadow(0 2px 4px rgba(0,0,0,0.65))',
+        }}
+        aria-hidden="true"
+      >
+        <StauntonPaths
+          type={type}
+          fill={fill}
+          stroke={stroke}
+          accent={accent}
+          strokeW={1.65}
+          color={color}
+        />
+      </svg>
+    );
+  }
+
+  if (activeStyle === 'royal') {
+    const fill = color === 'w' ? '#EEF2F7' : '#1E324D';
+    const stroke = color === 'w' ? '#1F2D42' : '#DCE6F5';
+    const accent = color === 'w' ? '#9EB0C8' : '#4F719B';
+    return (
+      <svg
+        viewBox="0 0 45 45"
+        className={className}
+        style={{ filter: 'drop-shadow(0 2px 3px rgba(0,0,0,0.45))' }}
+        aria-hidden="true"
+      >
+        <StauntonPaths
+          type={type}
+          fill={fill}
+          stroke={stroke}
+          accent={accent}
+          strokeW={1.65}
+          color={color}
+        />
+      </svg>
+    );
+  }
+
+  // Default: Classic Staunton
+  const fill = color === 'w' ? '#F6F1E5' : '#1E232B';
+  const stroke = color === 'w' ? '#231F1B' : '#EAE4D7';
+  const accent = color === 'w' ? '#D6CBB4' : '#353E4B';
+  const strokeW = color === 'w' ? 1.75 : 1.45;
+
+  return (
+    <svg
+      viewBox="0 0 45 45"
+      className={className}
+      style={{
+        filter:
+          color === 'w'
+            ? 'drop-shadow(0 2px 2px rgba(0,0,0,0.32))'
+            : 'drop-shadow(0 2px 3px rgba(0,0,0,0.5))',
+      }}
+      aria-hidden="true"
+    >
+      <StauntonPaths
+        type={type}
+        fill={fill}
+        stroke={stroke}
+        accent={accent}
+        strokeW={strokeW}
+        color={color}
+      />
     </svg>
   );
 }
@@ -100,6 +391,7 @@ export function CustomPieceAvatar({
   shields = 0,
   frozen = false,
   immortal = false,
+  frameOverride,
 }: {
   def: CustomPieceDef;
   color: PieceColor;
@@ -107,8 +399,18 @@ export function CustomPieceAvatar({
   shields?: number;
   frozen?: boolean;
   immortal?: boolean;
+  frameOverride?: CustomPieceFrame;
 }) {
   const [imgError, setImgError] = useState(false);
+  const { customFrame } = usePieceAppearance();
+  const activeFrame = frameOverride ?? customFrame;
+
+  const shapeClass =
+    activeFrame === 'square'
+      ? 'rounded-xl'
+      : activeFrame === 'shield'
+      ? 'rounded-t-md rounded-b-[45%]'
+      : 'rounded-full';
 
   const ringClass =
     color === 'w'
@@ -118,7 +420,7 @@ export function CustomPieceAvatar({
   return (
     <div className={`relative select-none flex items-center justify-center ${sizeClass}`}>
       <div
-        className={`relative w-[88%] h-[88%] rounded-full overflow-hidden border-[2.5px] bg-[#161B22] flex items-center justify-center ${ringClass} ${
+        className={`relative w-[88%] h-[88%] overflow-hidden border-[2.5px] bg-[#161B22] flex items-center justify-center ${shapeClass} ${ringClass} ${
           immortal ? 'ring-2 ring-[#D4A04B]' : ''
         }`}
       >
@@ -137,7 +439,7 @@ export function CustomPieceAvatar({
           </div>
         )}
 
-        {/* Crisp side indicator corner strip */}
+        {/* Crisp side indicator strip */}
         <span
           className={`absolute bottom-0 inset-x-0 h-[20%] text-[8px] font-mono font-bold flex items-center justify-center leading-none tracking-tight ${
             color === 'w' ? 'bg-[#F6F1E5]/92 text-[#1A1D22]' : 'bg-[#12161C]/92 text-[#D4A04B]'

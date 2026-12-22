@@ -273,11 +273,26 @@ export function CustomPieceInspector({
         <p className="text-[10px] font-mono text-[#788394] tabular-nums">
           {TRIGGER_LABELS[ab.trigger]} · {ab.type.replace(/_/g, ' ')}
           {ab.size ? ` · ${ab.size}×${ab.size}` : ''}
+          {ab.tilePattern && ab.tilePattern !== 'square' ? ` · ${ab.tilePattern}` : ''}
           {ab.range ? ` · range ${ab.range}` : ''}
           {ab.power ? ` · x${ab.power}` : ''}
           {ab.canKillKing ? ' · kills king' : ''}
           {ab.affectsAllies ? ' · hits allies' : ''}
         </p>
+
+        {ab.tileColor && (
+          <p className="text-[10px] text-[#CFD5DF] flex items-center gap-1.5">
+            <span
+              className="inline-block w-2.5 h-2.5 rounded-[2px] border border-white/25 shrink-0"
+              style={{ backgroundColor: ab.tileColor }}
+            />
+            <span>
+              Colors squares {ab.tileLabel ? `“${ab.tileLabel}” ` : ''}·{' '}
+              {ab.tileDuration === 0 ? 'permanent' : `${ab.tileDuration ?? 3}t`}
+              {ab.damageEnemiesOnTile ? ' · hazard KO' : ''}
+            </span>
+          </p>
+        )}
 
         {ab.trigger === 'activated' && piece.color === game.turn && (
           <button

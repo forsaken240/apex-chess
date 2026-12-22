@@ -122,7 +122,26 @@ export type AbilityType =
   | 'push_pull'
   | 'global_strike'
   | 'win_on_reach'
-  | 'aura_buff';
+  | 'aura_buff'
+  | 'paint_tiles';
+
+export type TileEffectKind = 'paint' | 'hazard' | 'freeze' | 'buff' | 'portal' | 'scorch';
+export type TilePattern = 'square' | 'cross' | 'checker' | 'ring' | 'line';
+
+export interface BoardTileEffect {
+  /** Validated 6-digit hex color used to tint the board square */
+  color: string;
+  /** Optional short label displayed on tooltip / subtle corner badge */
+  label?: string;
+  /** Visual/gameplay classification */
+  kind?: TileEffectKind;
+  /** Remaining full turn cycles before fading (0 = permanent) */
+  turnsRemaining: number;
+  /** Color of the player who painted this square */
+  sourceColor?: PieceColor;
+  /** If true, enemy pieces stepping onto this tile suffer hazard destruction (respecting shields/immortality) */
+  damageEnemies?: boolean;
+}
 
 export type AbilityTrigger = 'activated' | 'on_move' | 'on_capture' | 'on_death' | 'passive';
 
@@ -158,6 +177,18 @@ export interface CustomAbility {
   pushMode?: 'push' | 'pull';
   /** Color accent for VFX */
   vfxColor?: string;
+  /** Optional hex color to paint affected board squares (e.g. '#EF4444', '#38BDF8', '#22C55E', '#A855F7') */
+  tileColor?: string;
+  /** Turns the painted square color remains on the board (0 = permanent, default 3) */
+  tileDuration?: number;
+  /** Short 1-2 word label for painted squares (e.g. 'Fallout', 'Ice', 'Blessed', 'Toxic') */
+  tileLabel?: string;
+  /** Visual/gameplay style for painted squares */
+  tileKind?: TileEffectKind;
+  /** Geometric shape for painted squares */
+  tilePattern?: TilePattern;
+  /** If true, enemy non-immortal pieces landing on painted hazard squares are destroyed */
+  damageEnemiesOnTile?: boolean;
 }
 
 export interface CustomLeap {
@@ -306,6 +337,8 @@ export interface GameState {
   lastMove?: { from: SquareCoord; to: SquareCoord } | null;
   /** Active VFX burst (cleared client-side after animation) */
   effects: VisualEffect[];
+  /** Persistent or timed custom square color overlays keyed by "rank,file" */
+  tileEffects?: Record<string, BoardTileEffect>;
   /** Initial Chess960 index if applicable */
   chess960Index?: number;
   /** Position counts for threefold repetition */
@@ -335,6 +368,19 @@ export const TIME_CONTROLS: TimeControl[] = [
 export type OpponentType = 'stockfish' | 'multiplayer' | 'local';
 
 export type BoardTheme = 'walnut' | 'emerald' | 'slate' | 'maple';
+
+export type PieceSetStyle = 'classic' | 'modern' | 'obsidian' | 'royal' | 'alpha';
+
+export type CustomPieceFrame = 'circle' | 'shield' | 'square';
+
+export interface UserPreferences {
+  pieceSet: PieceSetStyle;
+  boardTheme: BoardTheme;
+  customFrame: CustomPieceFrame;
+  showCoordinates: boolean;
+  showTileEffects: boolean;
+  soundEnabled: boolean;
+}
 
 export interface PlayerInfo {
   id: string;
