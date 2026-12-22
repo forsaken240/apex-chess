@@ -12,6 +12,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -361,22 +362,32 @@ export function buildOptimisticChat(
 export async function listOpenFirestoreRooms(): Promise<RoomSummary[]> {
   const path = 'rooms';
   try {
-    const q = query(collection(db, 'rooms'), limit(25));
+    const q = query(
+      collection(db, 'rooms'),
+      where('status', 'in', ['waiting', 'active']),
+      limit(25),
+    );
     const snap = await getDocs(q);
-    const list: RoomSummary[] = snap.docs.map((d) => {
+    const now = Date.now();
+    const maxWaitingAgeMs = 12 * 60 * 60 * 1000;
+    const list: RoomSummary[] = [];
+    for (const d of snap.docs) {
       const data = d.data() as RoomDocPayload;
-      return {
+      if (data.status !== 'waiting' && data.status !== 'active') continue;
+      const createdAt = toMillis(data.createdAt);
+      if (data.status === 'waiting' && now - createdAt > maxWaitingAgeMs) continue;
+      list.push({
         code: String(data.code || d.id),
         mode: (data.mode as ChessMode) || 'standard',
         timeControl: { label: data.timeControlLabel || 'Rapid 5+3', initialSeconds: 0, incrementSeconds: 0 },
         whiteName: String(data.whiteName || 'Open Seat'),
         blackName: data.blackName ? String(data.blackName) : null,
         spectatorCount: 0,
-        status: data.status || 'waiting',
+        status: data.status,
         customCount: Number(data.customCount ?? 0),
-        createdAt: toMillis(data.createdAt),
-      };
-    });
+        createdAt,
+      });
+    }
     return list.sort((a, b) => b.createdAt - a.createdAt);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
@@ -503,6 +514,13 @@ export async function joinFirestoreRoom(opts: {
       const data = docSnap.data() as RoomDocPayload;
       const snapshot = hydrateSnapshot(code, data.snapshotJson, preloadedPieces);
 
+      const isDocJoinable = data.status === 'waiting' || data.status === 'active';
+      const isGameJoinable =
+        snapshot.game.status === 'waiting' || snapshot.game.status === 'active';
+      if (!isDocJoinable || !isGameJoinable) {
+        throw new Error(`Room "${code}" has already ended.`);
+      }
+
       if (data.whiteUid === opts.uid) {
         if (snapshot.players.w) {
           snapshot.players.w.connected = true;
@@ -522,6 +540,9 @@ export async function joinFirestoreRoom(opts: {
       }
 
       if (data.blackUid === null) {
+        if (data.status !== 'waiting' || snapshot.game.status !== 'waiting') {
+          throw new Error(`Room "${code}" is no longer accepting players.`);
+        }
         const now = Date.now();
         snapshot.players.b = {
           id: opts.uid,
@@ -616,6 +637,8 @@ export async function joinFirestoreRoom(opts: {
       err instanceof Error &&
       (err.message.includes('not found') ||
         err.message.includes('Invalid room code') ||
+        err.message.includes('already ended') ||
+        err.message.includes('no longer accepting') ||
         err.message.includes('size limit'))
     ) {
       throw err;

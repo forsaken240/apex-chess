@@ -168,14 +168,14 @@ export function LobbyView({
                 key={m.id}
                 type="button"
                 onClick={() => onSelectMode(m.id)}
-                className={`text-left p-3.5 rounded-md border transition-colors cursor-pointer ${
+                className={`text-left p-3 sm:p-3.5 rounded-md border transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#26211A] border-[#D4A04B] text-[#ECEAE4]'
                     : 'bg-[#1B212A] border-white/8 hover:border-white/25 text-[#CFD5DF]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold truncate">{m.name}</span>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-xs sm:text-sm font-semibold truncate">{m.name}</span>
                   {isSignedIn && modeElos?.[m.id] !== undefined && (
                     <span className="text-[11px] font-mono text-[#D4A04B] tabular-nums shrink-0">
                       {modeElos[m.id]}
@@ -317,7 +317,7 @@ export function LobbyView({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
               <label htmlFor="player-name-input" className="text-[#9AA3B2]">
                 Your display name
               </label>
@@ -325,7 +325,7 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={onOpenAccount}
-                  className="font-mono font-semibold text-[#D4A04B] hover:text-[#E5B869] tabular-nums cursor-pointer"
+                  className="font-mono font-semibold text-[#D4A04B] hover:text-[#E5B869] tabular-nums cursor-pointer whitespace-nowrap"
                 >
                   {activeMode.shortName}: {modeElos?.[selectedMode] ?? userElo} Elo
                 </button>
@@ -333,7 +333,7 @@ export function LobbyView({
                 <button
                   type="button"
                   onClick={onOpenAccount}
-                  className="text-[#D4A04B] hover:text-[#E5B869] font-medium cursor-pointer"
+                  className="text-[#D4A04B] hover:text-[#E5B869] font-medium cursor-pointer whitespace-nowrap"
                 >
                   Sign in for Elo & cloud save
                 </button>
@@ -346,7 +346,7 @@ export function LobbyView({
               maxLength={24}
               onChange={(e) => onChangePlayerName(e.target.value)}
               placeholder="Enter nickname"
-              className="w-full px-3.5 py-2 text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+              className="w-full px-3.5 py-2.5 sm:py-2 text-base sm:text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
             />
           </div>
 
@@ -372,11 +372,11 @@ export function LobbyView({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Room code"
                 maxLength={6}
-                className="flex-1 sm:flex-initial sm:w-28 min-w-0 px-3 py-2 text-xs font-mono uppercase bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                className="flex-1 sm:flex-initial sm:w-28 min-w-0 px-3 py-2 text-base sm:text-xs font-mono uppercase bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-xs font-semibold text-[#ECEAE4] cursor-pointer whitespace-nowrap shrink-0"
+                className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-xs font-semibold text-[#ECEAE4] cursor-pointer whitespace-nowrap shrink-0"
               >
                 Join
               </button>
@@ -384,53 +384,65 @@ export function LobbyView({
           </div>
 
           {/* Open rooms list */}
-          <div className="space-y-2 pt-2 border-t border-white/8">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#9AA3B2]">Open rooms ({openRooms.length})</span>
-              <button
-                type="button"
-                onClick={onRefreshRooms}
-                className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Refresh
-              </button>
-            </div>
-            <div className="max-h-[168px] overflow-y-auto divide-y divide-white/8">
-              {openRooms.length === 0 ? (
-                <p className="text-xs text-[#667085] py-5 text-center">
-                  No open rooms right now. Create one to invite a friend.
-                </p>
-              ) : (
-                openRooms.map((room) => (
-                  <div key={room.code} className="flex items-center justify-between py-2.5 gap-3 text-xs">
-                    <div className="min-w-0">
-                      <p className="text-[#ECEAE4] font-medium truncate">
-                        {room.whiteName} · <span className="font-mono text-[#D4A04B]">{room.code}</span>
-                      </p>
-                      <p className="text-[#9AA3B2] text-[11px] tabular-nums">
-                        {CHESS_MODES.find((m) => m.id === room.mode)?.name ?? room.mode} · {room.timeControl.label}
-                        {room.blackName ? ' · Playing' : ' · Open seat'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onJoinRoom(room.code)}
-                      className="px-3 py-1.5 rounded bg-[#252E3B] hover:bg-[#D4A04B] hover:text-[#13171D] text-[#ECEAE4] font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      {room.blackName ? 'Spectate' : 'Join'}
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
+          {(() => {
+            const visibleRooms = openRooms.filter(
+              (room) => room.status === 'waiting' || room.status === 'active',
+            );
+            return (
+              <div className="space-y-2 pt-2 border-t border-white/8">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[#9AA3B2]">
+                    Open rooms ({visibleRooms.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onRefreshRooms}
+                    className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 min-h-[32px] px-1 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Refresh
+                  </button>
+                </div>
+                <div className="max-h-[200px] sm:max-h-[168px] overflow-y-auto divide-y divide-white/8">
+                  {visibleRooms.length === 0 ? (
+                    <p className="text-xs text-[#667085] py-5 text-center">
+                      No open rooms right now. Create one to invite a friend.
+                    </p>
+                  ) : (
+                    visibleRooms.map((room) => {
+                      const canSit = room.status === 'waiting' && !room.blackName;
+                      return (
+                        <div key={room.code} className="flex items-center justify-between py-2.5 gap-3 text-xs">
+                          <div className="min-w-0">
+                            <p className="text-[#ECEAE4] font-medium truncate">
+                              {room.whiteName} · <span className="font-mono text-[#D4A04B]">{room.code}</span>
+                            </p>
+                            <p className="text-[#9AA3B2] text-[11px] tabular-nums truncate">
+                              {CHESS_MODES.find((m) => m.id === room.mode)?.name ?? room.mode} · {room.timeControl.label}
+                              {canSit ? ' · Open seat' : ' · Live match'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onJoinRoom(room.code)}
+                            className="px-3.5 py-2 sm:px-3 sm:py-1.5 min-h-[36px] sm:min-h-0 rounded bg-[#252E3B] hover:bg-[#D4A04B] hover:text-[#13171D] text-[#ECEAE4] font-medium cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                          >
+                            {canSit ? 'Join' : 'Spectate'}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </section>
 
       {/* Custom Pieces Showcase Strip */}
       <section className="space-y-4">
-        <div className="flex items-end justify-between gap-4 pb-3 border-b border-white/10">
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 pb-3 border-b border-white/10">
           <div>
             <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
               Featured custom pieces

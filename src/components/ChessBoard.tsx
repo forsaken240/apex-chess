@@ -391,7 +391,7 @@ export function ChessBoard({
                   <div
                     title={lastMoveJudgment?.note || `${judgmentMeta.label} — ${judgmentMeta.description}`}
                     style={{ backgroundColor: judgmentMeta.bg }}
-                    className="absolute -top-0.5 -right-0.5 sm:top-0.5 sm:right-0.5 z-30 min-w-[16px] h-[16px] sm:min-w-[20px] sm:h-[20px] px-0.5 rounded-full border border-[#13171D]/80 shadow-md flex items-center justify-center text-[8px] sm:text-[10px] font-bold font-mono text-white leading-none pointer-events-auto"
+                    className="absolute top-0.5 right-0.5 z-30 min-w-[15px] h-[15px] sm:min-w-[20px] sm:h-[20px] px-0.5 rounded-full border border-[#13171D]/80 shadow-md flex items-center justify-center text-[8px] sm:text-[10px] font-bold font-mono text-white leading-none pointer-events-none sm:pointer-events-auto"
                   >
                     {judgmentMeta.symbol}
                   </div>

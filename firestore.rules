@@ -216,7 +216,8 @@ service cloud.firestore {
     function isValidRoomJoin() {
       let d = incoming();
       let e = existing();
-      return e.blackUid == null
+      return e.status == 'waiting'
+        && e.blackUid == null
         && d.whiteUid == e.whiteUid
         && d.blackUid == request.auth.uid
         && isStr(d.blackName, 1, 40)

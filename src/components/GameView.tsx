@@ -686,38 +686,38 @@ export function GameView({
     return (
       <div className="flex flex-col gap-2">
         <div
-          className={`flex items-center justify-between px-3.5 py-2 rounded-md border transition-colors ${
+          className={`flex items-center justify-between gap-2 px-3 sm:px-3.5 py-2 rounded-md border transition-colors ${
             isActiveTurn
               ? 'bg-[#222934] border-[#D4A04B]/60'
               : 'bg-[#191F28] border-white/8'
           }`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <span
               className={`w-3 h-3 rounded-sm border shrink-0 ${
                 color === 'w' ? 'bg-[#F6F1E5] border-black/40' : 'bg-[#14181F] border-white/40'
               }`}
             />
-            <span className="text-sm font-semibold text-[#ECEAE4] truncate">
+            <span className="text-xs sm:text-sm font-semibold text-[#ECEAE4] truncate">
               {getPlayerLabel(color)}
             </span>
             {getPlayerEloLabel(color) !== undefined && (
-              <span className="text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap">
+              <span className="text-[11px] sm:text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap shrink-0">
                 {getPlayerEloLabel(color)}
               </span>
             )}
             {game.mode === 'threeCheck' && (
-              <span className="text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap">
-                · {checks}/3 checks
+              <span className="text-[11px] sm:text-xs font-mono text-[#D4A04B] tabular-nums whitespace-nowrap shrink-0">
+                · {checks}/3
               </span>
             )}
             {opponentType === 'stockfish' && isActiveTurn && engineThinking && color !== playerRole && (
-              <span className="text-xs text-[#9AA3B2]">thinking…</span>
+              <span className="text-[11px] sm:text-xs text-[#9AA3B2] shrink-0 hidden sm:inline">thinking…</span>
             )}
           </div>
           {timeControl.initialSeconds > 0 && (
             <span
-              className={`font-mono text-base font-semibold tabular-nums px-2.5 py-0.5 rounded ${
+              className={`font-mono text-sm sm:text-base font-semibold tabular-nums px-2 sm:px-2.5 py-0.5 rounded shrink-0 ${
                 isActiveTurn ? 'bg-[#ECEAE4] text-[#13171D]' : 'bg-[#13171D] text-[#9AA3B2]'
               }`}
             >
@@ -802,7 +802,7 @@ export function GameView({
             aria-label="Board theme"
             value={theme}
             onChange={(e) => onChangeTheme(e.target.value as BoardTheme)}
-            className="px-2 min-h-[36px] text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            className="px-2 min-h-[36px] text-sm sm:text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
           >
             {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
               <option key={t} value={t}>
@@ -922,9 +922,9 @@ export function GameView({
 
           {/* Queued Premove Banner */}
           {premove && (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-md bg-[#2A191B] border border-[#E54D4D]/55 text-xs text-[#FFDCDC]">
-              <span>
-                Premove queued — will execute automatically on your turn (right-click or tap Cancel to clear).
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-[#2A191B] border border-[#E54D4D]/55 text-xs text-[#FFDCDC]">
+              <span className="leading-snug">
+                Premove queued — executes on your turn.
               </span>
               <button
                 type="button"
@@ -932,7 +932,7 @@ export function GameView({
                   setPremove(null);
                   setPremoveSelected(null);
                 }}
-                className="px-3 py-1 rounded bg-white/10 hover:bg-white/20 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
+                className="px-3.5 py-1.5 min-h-[36px] sm:min-h-0 rounded bg-white/10 hover:bg-white/20 text-xs font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
               >
                 Cancel
               </button>
@@ -1044,14 +1044,14 @@ export function GameView({
                 <button
                   type="button"
                   onClick={opponentType === 'multiplayer' ? onWsRematch : onLocalRematch}
-                  className="flex-1 py-2.5 px-4 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold cursor-pointer"
+                  className="flex-1 min-h-[42px] py-2.5 px-4 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold cursor-pointer"
                 >
                   Play Again
                 </button>
                 <button
                   type="button"
                   onClick={onExit}
-                  className="py-2.5 px-4 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer"
+                  className="min-h-[42px] py-2.5 px-4 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer"
                 >
                   Lobby
                 </button>
@@ -1111,18 +1111,18 @@ export function GameView({
                 movePairs.map((pair) => (
                   <div
                     key={pair.num}
-                    className="grid grid-cols-12 items-center px-2 py-1 rounded hover:bg-white/5 gap-1"
+                    className="grid grid-cols-12 items-center px-1.5 sm:px-2 py-1 rounded hover:bg-white/5 gap-1"
                   >
                     <span className="col-span-2 text-[#667085]">{pair.num}.</span>
                     <span
-                      className="col-span-5 text-[#ECEAE4] truncate flex items-center gap-1.5"
+                      className="col-span-5 min-w-0 text-[#ECEAE4] flex items-center gap-1"
                       title={pair.w?.judgmentNote || pair.w?.specialTag}
                     >
                       <span className="truncate">{pair.w?.notation ?? ''}</span>
                       {renderJudgmentChip(pair.w?.judgment, pair.w?.judgmentNote)}
                     </span>
                     <span
-                      className="col-span-5 text-[#CFD5DF] truncate flex items-center gap-1.5"
+                      className="col-span-5 min-w-0 text-[#CFD5DF] flex items-center gap-1"
                       title={pair.b?.judgmentNote || pair.b?.specialTag}
                     >
                       <span className="truncate">{pair.b?.notation ?? ''}</span>
@@ -1140,7 +1140,7 @@ export function GameView({
                   <button
                     type="button"
                     onClick={onWsDrawOffer}
-                    className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-white/10 border border-white/10 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="flex-1 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-white/10 border border-white/10 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Handshake className="w-3.5 h-3.5" />
                     Offer Draw
@@ -1149,7 +1149,7 @@ export function GameView({
                 <button
                   type="button"
                   onClick={opponentType === 'multiplayer' ? onWsResign : onLocalResign}
-                  className="flex-1 py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Flag className="w-3.5 h-3.5" />
                   Resign
@@ -1191,11 +1191,11 @@ export function GameView({
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder="Say something…"
                   maxLength={200}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-[#13171D] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                  className="flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 text-base sm:text-xs bg-[#13171D] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1.5 bg-[#252E3B] hover:bg-[#313D4E] rounded text-[#ECEAE4] cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 px-2.5 py-1.5 flex items-center justify-center bg-[#252E3B] hover:bg-[#313D4E] rounded text-[#ECEAE4] cursor-pointer shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                 </button>

@@ -232,7 +232,7 @@ export function AccountView({
           <div className="lg:col-span-8 order-last lg:order-first space-y-8">
             {/* Piece Set Selector */}
             <section className="space-y-3">
-              <div className="pb-2 border-b border-white/10 flex items-baseline justify-between gap-4">
+              <div className="pb-2 border-b border-white/10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Piece set</h2>
                 <span className="text-xs text-[#9AA3B2]">Applies to every board and preview</span>
               </div>
@@ -367,13 +367,13 @@ export function AccountView({
 
             {/* Custom Piece Frame Selector */}
             <section className="space-y-3">
-              <div className="pb-2 border-b border-white/10 flex items-baseline justify-between gap-4">
+              <div className="pb-2 border-b border-white/10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
                   Custom piece frame
                 </h2>
                 <span className="text-xs text-[#9AA3B2]">Used for AI-created pieces</span>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
                 {CUSTOM_FRAME_OPTIONS.map((opt) => {
                   const selected = preferences.customFrame === opt.id;
                   const activeBoard = BOARD_THEMES[preferences.boardTheme];
@@ -382,14 +382,14 @@ export function AccountView({
                       key={opt.id}
                       type="button"
                       onClick={() => onUpdatePreferences({ customFrame: opt.id })}
-                      className={`p-4 rounded-lg border flex flex-col items-center gap-3 transition-colors cursor-pointer ${
+                      className={`p-2.5 sm:p-4 rounded-lg border flex flex-col items-center gap-2 sm:gap-3 transition-colors cursor-pointer ${
                         selected
                           ? 'bg-[#222934] border-[#D4A04B]'
                           : 'bg-[#1B212A] border-white/10 hover:border-white/25'
                       }`}
                     >
                       <div
-                        className="w-16 h-16 rounded-md flex items-center justify-center p-1.5 border border-black/25"
+                        className="w-14 h-14 sm:w-16 sm:h-16 rounded-md flex items-center justify-center p-1.5 border border-black/25"
                         style={{ backgroundColor: activeBoard.dark }}
                       >
                         {sampleCustomPiece ? (
@@ -430,7 +430,7 @@ export function AccountView({
                   Display & audio
                 </h2>
               </div>
-              <div className="bg-[#1B212A] border border-white/10 rounded-lg px-5 divide-y divide-white/8">
+              <div className="bg-[#1B212A] border border-white/10 rounded-lg px-4 sm:px-5 divide-y divide-white/8">
                 <ToggleRow
                   label="Show board coordinates"
                   description="Display file letters (a–h) and rank numbers (1–8) along the board edges."
@@ -612,7 +612,7 @@ export function AccountView({
           Checking account status…
         </div>
       ) : !user || !profile ? (
-        <div className="max-w-xl bg-[#1B212A] border border-white/10 rounded-lg p-8 space-y-6">
+        <div className="max-w-xl bg-[#1B212A] border border-white/10 rounded-lg p-5 sm:p-8 space-y-5 sm:space-y-6">
           <div className="space-y-2">
             <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
               Sign in with Google
@@ -644,17 +644,17 @@ export function AccountView({
         <div className="space-y-10">
           {/* Profile Summary + Rating Strip */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-5 bg-[#1B212A] border border-white/10 rounded-lg p-6 flex flex-col justify-between gap-6">
-              <div className="flex items-start gap-4">
+            <div className="lg:col-span-5 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 flex flex-col justify-between gap-5 sm:gap-6">
+              <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
                 {profile.photoURL ? (
                   <img
                     src={profile.photoURL}
                     alt={profile.displayName}
                     referrerPolicy="no-referrer"
-                    className="w-16 h-16 rounded-full object-cover border border-white/15 shrink-0"
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border border-white/15 shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-[#D4A04B]/20 border border-[#D4A04B]/40 flex items-center justify-center text-xl font-display font-semibold text-[#D4A04B] shrink-0">
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#D4A04B]/20 border border-[#D4A04B]/40 flex items-center justify-center text-xl font-display font-semibold text-[#D4A04B] shrink-0">
                     {profile.displayName.slice(0, 1).toUpperCase()}
                   </div>
                 )}
@@ -669,20 +669,20 @@ export function AccountView({
                           if (e.key === 'Enter') void handleSaveName();
                         }}
                         maxLength={40}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-sm bg-[#13171D] border border-[#D4A04B]/60 rounded text-[#ECEAE4] outline-none"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-sm bg-[#13171D] border border-[#D4A04B]/60 rounded text-[#ECEAE4] outline-none"
                       />
                       <button
                         type="button"
                         disabled={savingName}
                         onClick={() => void handleSaveName()}
-                        className="px-3 py-1.5 rounded bg-[#D4A04B] text-[#13171D] text-xs font-semibold cursor-pointer"
+                        className="px-3 py-2 sm:py-1.5 rounded bg-[#D4A04B] text-[#13171D] text-xs font-semibold cursor-pointer shrink-0"
                       >
                         {savingName ? 'Saving…' : 'Save'}
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2">
-                      <h2 className="font-display text-2xl font-semibold text-[#ECEAE4] truncate">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#ECEAE4] truncate">
                         {profile.displayName}
                       </h2>
                       <button
@@ -698,9 +698,9 @@ export function AccountView({
                       {savedFlag && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                     </div>
                   )}
-                  <p className="text-xs text-[#9AA3B2] flex items-center gap-1.5">
-                    <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-                    Cloud sync active · {user.email}
+                  <p className="text-xs text-[#9AA3B2] flex items-center gap-1.5 min-w-0">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="truncate">Cloud sync active · {user.email}</span>
                   </p>
                 </div>
               </div>
@@ -728,10 +728,10 @@ export function AccountView({
               </button>
             </div>
 
-            <div className="lg:col-span-7 bg-[#1B212A] border border-white/10 rounded-lg p-6 grid grid-cols-2 sm:grid-cols-4 gap-6 items-center">
+            <div className="lg:col-span-7 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 items-center">
               <div className="space-y-1">
                 <p className="text-xs text-[#9AA3B2]">Overall Elo</p>
-                <p className="font-display text-4xl font-semibold text-[#D4A04B] tabular-nums">
+                <p className="font-display text-3xl sm:text-4xl font-semibold text-[#D4A04B] tabular-nums">
                   {profile.elo}
                 </p>
                 <p className="text-[11px] text-[#6E7887] tabular-nums">
@@ -764,11 +764,11 @@ export function AccountView({
 
           {/* Per-Mode Elo Ratings Grid (all 10 game modes) */}
           <section className="space-y-3">
-            <div className="flex items-baseline justify-between pb-2.5 border-b border-white/10">
-              <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Ratings by game mode</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 pb-2.5 border-b border-white/10">
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#ECEAE4]">Ratings by game mode</h2>
               <span className="text-xs text-[#9AA3B2]">Each mode tracks its own Elo rating</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
               {CHESS_MODES.map((m) => {
                 const rating = getModeElo(profile, m.id);
                 const maxModeElo = Math.max(...CHESS_MODES.map((cm) => getModeElo(profile, cm.id)));
@@ -776,20 +776,20 @@ export function AccountView({
                 return (
                   <div
                     key={m.id}
-                    className={`rounded-lg border p-3.5 space-y-1 ${
+                    className={`rounded-lg border p-3 sm:p-3.5 space-y-1 min-w-0 ${
                       isBest
                         ? 'bg-[#26211A] border-[#D4A04B]/70'
                         : 'bg-[#1B212A] border-white/10'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-medium text-[#CFD5DF] truncate">{m.name}</span>
+                    <div className="flex items-center justify-between gap-1 min-w-0">
+                      <span className="text-[11px] sm:text-xs font-medium text-[#CFD5DF] truncate">{m.name}</span>
                       {isBest && (
                         <span className="text-[10px] font-mono text-[#D4A04B] shrink-0">Peak</span>
                       )}
                     </div>
                     <p
-                      className={`font-mono text-xl font-semibold tabular-nums ${
+                      className={`font-mono text-lg sm:text-xl font-semibold tabular-nums ${
                         isBest ? 'text-[#D4A04B]' : 'text-[#ECEAE4]'
                       }`}
                     >
@@ -833,14 +833,14 @@ export function AccountView({
                     return (
                       <div
                         key={m.id}
-                        className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
+                        className="px-3 sm:px-4 py-3 flex items-center justify-between gap-3 text-xs"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <p className="text-[#ECEAE4] font-semibold truncate">
                             vs {m.opponentName}{' '}
                             <span className="font-normal text-[#9AA3B2]">· {modeLabel}</span>
                           </p>
-                          <p className="text-[11px] text-[#6E7887] tabular-nums">
+                          <p className="text-[11px] text-[#6E7887] tabular-nums truncate">
                             {resultLabel} · {m.plies} plies · {formatDateShort(m.createdAt)}
                             {m.endReason ? ` · ${m.endReason}` : ''}
                           </p>
@@ -862,17 +862,17 @@ export function AccountView({
 
             {/* Leaderboard */}
             <section className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
-                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4] flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-[#D4A04B]" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#ECEAE4] flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-[#D4A04B] shrink-0" />
                   Leaderboard
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <select
                     aria-label="Leaderboard mode"
                     value={leaderboardMode}
                     onChange={(e) => setLeaderboardMode(e.target.value as 'overall' | ChessMode)}
-                    className="px-2 py-1 text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                    className="px-2.5 py-1.5 sm:px-2 sm:py-1 text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
                   >
                     <option value="overall">Overall</option>
                     {CHESS_MODES.map((m) => (
@@ -884,7 +884,7 @@ export function AccountView({
                   <button
                     type="button"
                     onClick={() => void onRefreshLeaderboard()}
-                    className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
+                    className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-xs text-[#9AA3B2] hover:text-[#ECEAE4] cursor-pointer"
                     title="Refresh leaderboard"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />

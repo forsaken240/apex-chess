@@ -562,9 +562,9 @@ export function WorkshopView({
           ) : (
             <>
               {/* Search, Sort & Publish Toolbar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex flex-1 items-center gap-2 min-w-0">
-                  <div className="relative flex-1 max-w-md min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+                <div className="flex flex-col sm:flex-row flex-1 sm:items-center gap-2 min-w-0">
+                  <div className="relative flex-1 sm:max-w-md min-w-0">
                     <Search className="w-4 h-4 text-[#6E7887] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
@@ -577,7 +577,7 @@ export function WorkshopView({
                   <select
                     value={sortMode}
                     onChange={(e) => setSortMode(e.target.value as SortMode)}
-                    className="px-3 py-2 text-base sm:text-xs bg-[#1B212A] border border-white/10 rounded-md text-[#ECEAE4] focus:border-[#D4A04B] outline-none shrink-0"
+                    className="w-full sm:w-auto px-3 py-2 text-base sm:text-xs bg-[#1B212A] border border-white/10 rounded-md text-[#ECEAE4] focus:border-[#D4A04B] outline-none shrink-0"
                   >
                     <option value="newest">Newest</option>
                     <option value="downloads">Most Installed</option>
@@ -589,7 +589,7 @@ export function WorkshopView({
                   <button
                     type="button"
                     onClick={() => void (tab === 'pieces' ? refreshWorkshopPieces() : refreshWorkshopSets())}
-                    className="px-3 py-2 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/10 text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/10 text-xs font-medium text-[#ECEAE4] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${(tab === 'pieces' ? loadingPieces : loadingSets) ? 'animate-spin' : ''}`} />
                     Refresh
@@ -599,7 +599,7 @@ export function WorkshopView({
                     onClick={() =>
                       tab === 'pieces' ? setSharePieceModalOpen(true) : setShareSetModalOpen(true)
                     }
-                    className="px-3.5 py-2 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    className="flex-1 sm:flex-initial min-h-[40px] sm:min-h-0 px-3.5 py-2 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <Share2 className="w-3.5 h-3.5" />
                     {tab === 'pieces' ? 'Share My Piece' : 'Share My Set'}
@@ -663,12 +663,12 @@ export function WorkshopView({
                               </p>
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/8 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 gap-y-2.5 pt-3 border-t border-white/8 text-xs">
                               <div className="flex items-center gap-3 tabular-nums text-[#9AA3B2]">
                                 <button
                                   type="button"
                                   onClick={() => handleLikePiece(item)}
-                                  className={`flex items-center gap-1 cursor-pointer transition-colors ${
+                                  className={`flex items-center gap-1 min-h-[32px] cursor-pointer transition-colors ${
                                     liked ? 'text-rose-400' : 'hover:text-rose-300'
                                   }`}
                                   title="Like piece"
@@ -686,7 +686,7 @@ export function WorkshopView({
                                 <button
                                   type="button"
                                   onClick={() => setPreviewPieceItem(item)}
-                                  className="px-2.5 py-1.5 rounded bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] flex items-center gap-1 cursor-pointer"
                                 >
                                   <Eye className="w-3 h-3" />
                                   Inspect
@@ -694,7 +694,7 @@ export function WorkshopView({
                                 <button
                                   type="button"
                                   onClick={() => handleInstallPiece(item)}
-                                  className={`px-2.5 py-1.5 rounded font-semibold flex items-center gap-1 cursor-pointer ${
+                                  className={`min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded font-semibold flex items-center gap-1 cursor-pointer ${
                                     installed
                                       ? 'bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
                                       : 'bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D]'
@@ -708,7 +708,7 @@ export function WorkshopView({
                                     type="button"
                                     disabled={deletingId === item.id}
                                     onClick={() => void handleRemoveWorkshopPiece(item)}
-                                    className="p-1.5 text-[#6E7887] hover:text-red-400 cursor-pointer"
+                                    className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-[#6E7887] hover:text-red-400 cursor-pointer"
                                     title="Unpublish from Workshop"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -809,12 +809,12 @@ export function WorkshopView({
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/8 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 gap-y-2.5 pt-3 border-t border-white/8 text-xs">
                               <div className="flex items-center gap-3 tabular-nums text-[#9AA3B2]">
                                 <button
                                   type="button"
                                   onClick={() => handleLikeSet(item)}
-                                  className={`flex items-center gap-1 cursor-pointer transition-colors ${
+                                  className={`flex items-center gap-1 min-h-[32px] cursor-pointer transition-colors ${
                                     liked ? 'text-rose-400' : 'hover:text-rose-300'
                                   }`}
                                 >
@@ -831,7 +831,7 @@ export function WorkshopView({
                                 <button
                                   type="button"
                                   onClick={() => handleInstallSet(item)}
-                                  className={`px-3 py-1.5 rounded font-semibold flex items-center gap-1 cursor-pointer ${
+                                  className={`min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                                     isEquipped
                                       ? 'bg-emerald-500/20 text-emerald-200'
                                       : 'bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D]'
@@ -845,7 +845,7 @@ export function WorkshopView({
                                     type="button"
                                     disabled={deletingId === item.id}
                                     onClick={() => void handleRemoveWorkshopSet(item)}
-                                    className="p-1.5 text-[#6E7887] hover:text-red-400 cursor-pointer"
+                                    className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 text-[#6E7887] hover:text-red-400 cursor-pointer"
                                     title="Unpublish piece set"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -953,7 +953,7 @@ export function WorkshopView({
               {/* 12 Upload Slots */}
               {(['w', 'b'] as PieceColor[]).map((color) => (
                 <div key={color} className="space-y-2.5">
-                  <h3 className="text-xs font-semibold text-[#ECEAE4] flex items-center justify-between">
+                  <h3 className="text-xs font-semibold text-[#ECEAE4] flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                     <span>{color === 'w' ? 'White pieces' : 'Black pieces'}</span>
                     <span className="font-normal text-[#9AA3B2]">
                       {color === 'b' && autoMirrorColors
@@ -1010,10 +1010,10 @@ export function WorkshopView({
                             <button
                               type="button"
                               onClick={() => handleClearSlot(slot)}
-                              className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#2A1919] border border-red-400/60 text-red-200 flex items-center justify-center cursor-pointer"
+                              className="absolute -top-2 -right-2 sm:-top-1.5 sm:-right-1.5 w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-[#2A1919] border border-red-400/60 text-red-200 flex items-center justify-center cursor-pointer"
                               title="Clear uploaded image"
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                             </button>
                           )}
 
@@ -1041,7 +1041,7 @@ export function WorkshopView({
                 <button
                   type="button"
                   onClick={() => handleSaveSet(true)}
-                  className="px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="flex-1 sm:flex-initial justify-center min-h-[40px] px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Check className="w-3.5 h-3.5" />
                   Save & Equip
@@ -1049,7 +1049,7 @@ export function WorkshopView({
                 <button
                   type="button"
                   onClick={() => handleSaveSet(false)}
-                  className="px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="flex-1 sm:flex-initial justify-center min-h-[40px] px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Save Only
@@ -1064,7 +1064,7 @@ export function WorkshopView({
                     setEditingSetId(ready.id);
                     void handlePublishPieceSet(ready);
                   }}
-                  className="px-4 py-2.5 rounded-md bg-[#13171D] hover:bg-[#252E3B] border border-[#D4A04B]/45 text-[#D4A04B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="w-full sm:w-auto justify-center min-h-[40px] px-4 py-2.5 rounded-md bg-[#13171D] hover:bg-[#252E3B] border border-[#D4A04B]/45 text-[#D4A04B] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   {publishingId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Share2 className="w-3.5 h-3.5" />}
                   Share to Workshop
@@ -1231,11 +1231,11 @@ export function WorkshopView({
       {/* ---------------- MODAL: INSPECT WORKSHOP PIECE ---------------- */}
       {previewPieceItem && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setPreviewPieceItem(null)}
         >
           <div
-            className="w-full max-w-lg max-h-[85vh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-5 sm:p-6 space-y-5 shadow-2xl"
+            className="w-full max-w-lg max-h-[88dvh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/10">
@@ -1344,14 +1344,14 @@ export function WorkshopView({
       {/* ---------------- MODAL: SHARE MY PIECE ---------------- */}
       {sharePieceModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => {
             setSharePieceModalOpen(false);
             onClearInitialSharePiece?.();
           }}
         >
           <div
-            className="w-full max-w-lg max-h-[80vh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[85dvh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-4 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
@@ -1426,11 +1426,11 @@ export function WorkshopView({
       {/* ---------------- MODAL: SHARE MY PIECE SET ---------------- */}
       {shareSetModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           onClick={() => setShareSetModalOpen(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[80vh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-5 sm:p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-lg max-h-[85dvh] overflow-y-auto bg-[#1B212A] border border-white/15 rounded-xl p-4 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
