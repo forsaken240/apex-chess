@@ -314,29 +314,29 @@ export function PieceForge({
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto px-6 py-10 space-y-12">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-8 sm:space-y-12">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-white/10">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 pb-5 sm:pb-6 border-b border-white/10">
         <div className="space-y-2 max-w-2xl">
           <p className="text-xs font-medium text-[#D4A04B]">AI Custom Piece Forge</p>
-          <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
+          <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
             Design any piece with unlimited abilities
           </h1>
-          <p className="text-sm text-[#9AA3B2] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#9AA3B2] leading-relaxed">
             Name your piece, upload custom artwork, and describe whatever rules you want—from a 9x9 tactical nuke to teleporting laser bishops. Stack as many abilities as you like and take them straight into Custom Mode.
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
           <button
             onClick={resetDraft}
-            className="px-4 py-2 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+            className="flex-1 sm:flex-initial justify-center px-4 py-2.5 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             New Piece
           </button>
           <button
             onClick={() => onPlayCustomNow(compiledPiece?.id)}
-            className="px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex-1 sm:flex-initial justify-center px-4 py-2.5 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Play Custom Mode
           </button>
@@ -344,9 +344,9 @@ export function PieceForge({
       </div>
 
       {/* Builder Split Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
         {/* Left: 3-Step Input Form */}
-        <div className="lg:col-span-7 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-6">
+        <div className="lg:col-span-7 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 space-y-5 sm:space-y-6">
           {/* Step 1: Name */}
           <div className="space-y-2">
             <label htmlFor="piece-name" className="block text-sm font-semibold text-[#ECEAE4]">
@@ -490,7 +490,7 @@ export function PieceForge({
         </div>
 
         {/* Right: Live Compiled Blueprint + Unlimited Ability Stacker */}
-        <div className="lg:col-span-5 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-5">
+        <div className="lg:col-span-5 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 space-y-5">
           <div className="flex items-center gap-4 pb-4 border-b border-white/10">
             <div className="flex items-center gap-2 shrink-0">
               <CustomPieceAvatar def={previewDef} color="w" sizeClass="w-16 h-16" />
@@ -635,7 +635,7 @@ export function PieceForge({
                 : 'Saved locally in this browser. Sign in under Account to back up your pieces to the cloud.'}
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}

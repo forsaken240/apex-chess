@@ -11,6 +11,14 @@
     font-family: var(--font-sans);
     background-color: #13171D;
     color: #ECEAE4;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: clip;
+    overscroll-behavior-y: none;
   }
 
   button,
@@ -23,6 +31,30 @@
       outline-offset: 2px;
     }
   }
+
+  button,
+  a,
+  select,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  /* Prevent automatic viewport zoom on iOS Safari when focusing form fields */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 /* Custom VFX animations (compositor-only: transform & opacity) */

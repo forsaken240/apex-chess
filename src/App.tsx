@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Grid3X3, Play, User as UserIcon, Users, Wand2 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { createInitialGameState, enemyOf, parseCustomFEN } from './shared/chessEngine';
 import {
@@ -121,7 +122,11 @@ function loadSavedCustomPieces(): CustomPieceDef[] {
     if (Array.isArray(userCreated)) {
       for (const p of userCreated) {
         if (p?.id && p?.name && Array.isArray(p?.abilities)) {
-          userMap.set(p.id, p);
+          const fixedImg =
+            typeof p.imageUrl === 'string' && p.imageUrl.startsWith('/src/assets/images/')
+              ? p.imageUrl.replace('/src/assets/images/', '/images/')
+              : p.imageUrl;
+          userMap.set(p.id, { ...p, imageUrl: fixedImg });
         }
       }
     }
@@ -863,15 +868,15 @@ export default function App() {
       pieceSet={preferences.pieceSet}
       customFrame={preferences.customFrame}
     >
-    <div className="min-h-screen bg-[#13171D] text-[#ECEAE4] flex flex-col">
+    <div className={`min-h-[100dvh] bg-[#13171D] text-[#ECEAE4] flex flex-col ${view !== 'game' ? 'pb-[68px] md:pb-0' : ''}`}>
       {/* Top Bar Contract: exactly 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 bg-[#13171D]/95 backdrop-blur border-b border-white/10">
-        <div className="max-w-[1380px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-40 bg-[#13171D]/95 backdrop-blur border-b border-white/10 pt-safe">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"
             onClick={() => (view === 'game' ? handleExitGame() : setView('lobby'))}
-            className="font-display text-xl font-semibold tracking-tight text-[#ECEAE4] whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg sm:text-xl font-semibold tracking-tight text-[#ECEAE4] whitespace-nowrap shrink-0 cursor-pointer"
           >
             Apex Chess
           </button>
@@ -932,7 +937,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => launchLocalMatch(selectedMode, 'stockfish')}
-              className="px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               New Match
             </button>
@@ -942,7 +947,11 @@ export default function App() {
 
       {/* Error Toast */}
       {toastError && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-md bg-[#2A1919] border border-red-500/50 text-xs text-red-100 shadow-xl">
+        <div
+          className={`fixed z-50 px-4 py-2.5 rounded-md bg-[#2A1919] border border-red-500/50 text-xs text-red-100 shadow-xl left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm ${
+            view !== 'game' ? 'bottom-20 md:bottom-5' : 'bottom-5'
+          }`}
+        >
           {toastError}
         </div>
       )}
@@ -1126,12 +1135,78 @@ export default function App() {
       </main>
 
       {/* Quiet footer */}
-      <footer className="border-t border-white/8 py-5 px-6 mt-8">
-        <div className="max-w-[1380px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#6E7887]">
+      <footer className="border-t border-white/8 py-5 px-4 sm:px-6 mt-8">
+        <div className="max-w-[1380px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#6E7887] text-center sm:text-left">
           <span>Apex Chess · Standard, Chess960, Variants & Custom Mode</span>
-          <span>Stockfish 19 · Live Multiplayer · AI Custom Piece Forge</span>
+          <span>Stockfish 19 · Cloud Multiplayer · AI Custom Piece Forge</span>
         </div>
       </footer>
+
+      {/* Mobile Bottom Navigation Bar (hidden during active match to maximize board space) */}
+      {view !== 'game' && (
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#13171D]/96 backdrop-blur border-t border-white/10 pb-safe"
+        >
+          <div className="grid grid-cols-5 h-[58px]">
+            <button
+              type="button"
+              onClick={() => setView('lobby')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                view === 'lobby' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
+              }`}
+            >
+              <Play className="w-4 h-4" />
+              <span>Play</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('forge')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                view === 'forge' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
+              }`}
+            >
+              <Wand2 className="w-4 h-4" />
+              <span>Forge</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('editor')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                view === 'editor' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
+              }`}
+            >
+              <Grid3X3 className="w-4 h-4" />
+              <span>FEN</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView('lobby');
+                refreshRooms();
+                window.setTimeout(
+                  () => document.getElementById('multiplayer')?.scrollIntoView({ behavior: 'smooth' }),
+                  60,
+                );
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#9AA3B2] cursor-pointer transition-colors"
+            >
+              <Users className="w-4 h-4" />
+              <span>Online</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('account')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+                view === 'account' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
+              }`}
+            >
+              <UserIcon className="w-4 h-4" />
+              <span>Account</span>
+            </button>
+          </div>
+        </nav>
+      )}
     </div>
     </PieceAppearanceProvider>
   );

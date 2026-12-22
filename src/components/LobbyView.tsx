@@ -82,24 +82,24 @@ export function LobbyView({
   const activeMode = CHESS_MODES.find((m) => m.id === selectedMode) ?? CHESS_MODES[0];
 
   return (
-    <div className="max-w-[1200px] mx-auto px-6 py-8 space-y-12">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8 sm:space-y-12">
       {/* Hero Split Banner */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        <div className="lg:col-span-6 flex flex-col justify-center space-y-6 py-2">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+        <div className="lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-6 py-1 sm:py-2">
           <p className="text-xs font-medium text-[#D4A04B]">
             Standard · Chess960 · Variants · Custom AI Mode
           </p>
-          <h1 className="font-display text-4xl md:text-5xl font-semibold tracking-tight leading-[1.08] text-[#ECEAE4] [text-wrap:balance]">
+          <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight leading-[1.08] text-[#ECEAE4] [text-wrap:balance]">
             Classic chess, Stockfish 19, and limitless custom pieces
           </h1>
-          <p className="text-[15px] text-[#9AA3B2] leading-relaxed max-w-[54ch]">
+          <p className="text-sm sm:text-[15px] text-[#9AA3B2] leading-relaxed max-w-[54ch]">
             Play every classic variant against Stockfish or live online opponents. Step into the Piece Forge to upload artwork, describe any ability—like a 9x9 nuke—and deploy it straight onto the board.
           </p>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
             <button
               type="button"
               onClick={onStartVsStockfish}
-              className="px-5 py-3 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial justify-center px-5 py-3 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Play className="w-4 h-4" />
               Play vs Stockfish
@@ -107,7 +107,7 @@ export function LobbyView({
             <button
               type="button"
               onClick={onOpenForge}
-              className="px-5 py-3 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 text-[#ECEAE4] text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 sm:flex-initial justify-center px-5 py-3 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 text-[#ECEAE4] text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Wand2 className="w-4 h-4 text-[#D4A04B]" />
               Piece Forge
@@ -115,17 +115,17 @@ export function LobbyView({
             <button
               type="button"
               onClick={onOpenEditor}
-              className="px-4 py-3 text-sm font-medium text-[#CFD5DF] hover:text-[#D4A04B] transition-colors cursor-pointer whitespace-nowrap"
+              className="px-4 py-2.5 sm:py-3 text-sm font-medium text-[#CFD5DF] hover:text-[#D4A04B] transition-colors cursor-pointer whitespace-nowrap"
             >
               FEN Builder →
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-6 relative rounded-lg overflow-hidden border border-white/10 min-h-[280px] bg-[#1B212A]">
+        <div className="lg:col-span-6 relative rounded-lg overflow-hidden border border-white/10 min-h-[200px] sm:min-h-[280px] bg-[#1B212A]">
           {!heroImgFailed ? (
             <img
-              src="/src/assets/images/hero_chess_hall_1797829160162.jpg"
+              src="/images/hero_chess_hall_1797829160162.jpg"
               alt="Handcrafted walnut and maple tournament chessboard"
               referrerPolicy="no-referrer"
               onError={() => setHeroImgFailed(true)}
@@ -135,11 +135,11 @@ export function LobbyView({
             <div className="w-full h-full bg-gradient-to-br from-[#2C241B] via-[#1B212A] to-[#13171D]" />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-[#13171D]/85 via-[#13171D]/20 to-transparent" />
-          <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between gap-4">
+          <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-5 sm:right-5 flex items-end justify-between gap-4">
             <div>
               <p className="text-xs font-medium text-[#D4A04B]">10 game modes ready</p>
-              <p className="text-sm text-[#ECEAE4] mt-0.5">
-                Browser-side Stockfish 19 + real-time WebSocket rooms
+              <p className="text-xs sm:text-sm text-[#ECEAE4] mt-0.5">
+                Browser-side Stockfish 19 + real-time cloud rooms
               </p>
             </div>
           </div>
@@ -197,9 +197,9 @@ export function LobbyView({
       </section>
 
       {/* Play vs Stockfish & Online Multiplayer Split */}
-      <section id="multiplayer" className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <section id="multiplayer" className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
         {/* Left: Solo vs Stockfish / Local */}
-        <div className="lg:col-span-6 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-5">
+        <div className="lg:col-span-6 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 space-y-5">
           <div className="pb-3 border-b border-white/10">
             <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
               02. Play vs Stockfish
@@ -272,7 +272,7 @@ export function LobbyView({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
             <button
               type="button"
               onClick={onStartVsStockfish}
@@ -291,7 +291,7 @@ export function LobbyView({
         </div>
 
         {/* Right: Online Multiplayer Rooms */}
-        <div className="lg:col-span-6 bg-[#1B212A] border border-white/10 rounded-lg p-6 space-y-5">
+        <div className="lg:col-span-6 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 space-y-5">
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
             <div>
               <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
@@ -365,11 +365,11 @@ export function LobbyView({
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="Room code"
                 maxLength={6}
-                className="w-28 px-3 py-2 text-xs font-mono uppercase bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
+                className="flex-1 sm:flex-initial sm:w-28 min-w-0 px-3 py-2 text-xs font-mono uppercase bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
               />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-xs font-semibold text-[#ECEAE4] cursor-pointer whitespace-nowrap"
+                className="px-4 py-2 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-xs font-semibold text-[#ECEAE4] cursor-pointer whitespace-nowrap shrink-0"
               >
                 Join
               </button>

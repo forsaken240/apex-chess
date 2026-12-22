@@ -542,14 +542,14 @@ export function GameView({
   };
 
   return (
-    <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-5 space-y-4">
+    <div className="max-w-[1380px] mx-auto px-2.5 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
       {/* Top Match Meta Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
-        <div className="flex items-center gap-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-2.5 sm:pb-3 border-b border-white/10">
+        <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
           <button
             type="button"
             onClick={onExit}
-            className="text-xs font-medium text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            className="text-xs font-medium text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 min-h-[36px]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Lobby
@@ -558,35 +558,36 @@ export function GameView({
           <div className="text-sm font-semibold text-[#ECEAE4] truncate">
             {modeMeta?.name ?? game.mode}
             {game.chess960Index !== undefined && (
-              <span className="ml-2 text-xs font-mono text-[#9AA3B2]">#{game.chess960Index}</span>
+              <span className="ml-1.5 text-xs font-mono text-[#9AA3B2]">#{game.chess960Index}</span>
             )}
           </div>
           <span className="hidden sm:inline text-xs text-[#9AA3B2] whitespace-nowrap">
             {timeControl.label}
           </span>
           {game.extraTurns > 0 && (
-            <span className="text-xs font-medium text-[#D4A04B] whitespace-nowrap">
-              · Extra turn ready ({game.extraTurns})
+            <span className="text-[11px] sm:text-xs font-medium text-[#D4A04B] whitespace-nowrap">
+              · Extra turn ({game.extraTurns})
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap">
           {roomCode && (
             <button
               type="button"
               onClick={copyRoomCode}
-              className="px-3 py-1.5 text-xs font-mono font-medium bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 sm:px-3 min-h-[36px] text-xs font-mono font-medium bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              Room {roomCode}
+              <span className="hidden sm:inline">Room </span>
+              {roomCode}
             </button>
           )}
           <select
             aria-label="Board theme"
             value={theme}
             onChange={(e) => onChangeTheme(e.target.value as BoardTheme)}
-            className="px-2.5 py-1.5 text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            className="px-2 min-h-[36px] text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
           >
             {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
               <option key={t} value={t}>
@@ -597,7 +598,7 @@ export function GameView({
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
-            className="p-1.5 bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
             title="Flip board"
           >
             <RotateCw className="w-4 h-4" />
@@ -610,7 +611,7 @@ export function GameView({
               setLocalMuted(nextMuted);
               onToggleSound?.(!nextMuted);
             }}
-            className="p-1.5 bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
             title={muted ? 'Unmute audio' : 'Mute audio'}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -619,10 +620,25 @@ export function GameView({
       </div>
 
       {/* Main Arena Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
         {/* Left/Center: Eval Bar + Board */}
-        <div className="lg:col-span-8 flex flex-col gap-3">
+        <div className="lg:col-span-8 flex flex-col gap-2.5 sm:gap-3">
           {renderPlayerStrip(topColor)}
+
+          {/* Compact horizontal eval bar on mobile */}
+          {opponentType === 'stockfish' && (
+            <div className="flex sm:hidden items-center gap-2">
+              <div className="flex-1 h-2.5 rounded-full overflow-hidden border border-white/12 bg-[#1A1F27] flex">
+                <div
+                  className="bg-[#EFEAD9] transition-[width] duration-300 h-full"
+                  style={{ width: `${evalPercent}%` }}
+                />
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-[#CFD5DF] tabular-nums w-10 text-right shrink-0">
+                {evalText}
+              </span>
+            </div>
+          )}
 
           <div className="flex items-stretch gap-2.5">
             {/* Live Stockfish / Engine Eval Bar */}
@@ -671,14 +687,14 @@ export function GameView({
 
           {/* Active Ability Targeting Banner */}
           {activeAbility && (
-            <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md bg-[#2A1F18] border border-[#D4A04B]/60 text-xs text-[#ECEAE4]">
-              <span>
-                Targeting <strong className="text-[#D4A04B]">{activeAbility.ability.name}</strong> — hover the board to preview the affected zone and click a highlighted square to fire.
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md bg-[#2A1F18] border border-[#D4A04B]/60 text-xs text-[#ECEAE4]">
+              <span className="leading-snug">
+                Targeting <strong className="text-[#D4A04B]">{activeAbility.ability.name}</strong> — tap a highlighted square to fire.
               </span>
               <button
                 type="button"
                 onClick={() => setActiveAbility(null)}
-                className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer whitespace-nowrap"
+                className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
               >
                 Cancel
               </button>
@@ -801,7 +817,7 @@ export function GameView({
                 {game.history.length} plies
               </span>
             </div>
-            <div ref={moveLogRef} className="h-[220px] overflow-y-auto p-2 font-mono text-xs tabular-nums">
+            <div ref={moveLogRef} className="h-[160px] sm:h-[220px] overflow-y-auto p-2 font-mono text-xs tabular-nums">
               {movePairs.length === 0 ? (
                 <p className="text-center text-[#667085] py-12 font-sans text-xs">
                   Make your first move to begin.

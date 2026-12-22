@@ -156,34 +156,34 @@ export function AccountView({
       : 0;
 
   return (
-    <div className="max-w-[1200px] mx-auto px-6 py-10 space-y-10">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/10">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-10">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 sm:pb-6 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
           <p className="text-xs font-medium text-[#D4A04B]">Player Account & Settings</p>
-          <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
+          <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
             {activeTab === 'settings'
               ? 'Customize pieces, board & display'
               : 'Save your pieces and climb the Elo ladder'}
           </h1>
-          <p className="text-sm text-[#9AA3B2]">
+          <p className="text-xs sm:text-sm text-[#9AA3B2]">
             {activeTab === 'settings'
               ? 'Pick your chess piece set, board palette, custom piece frame, and match display preferences. Changes update everywhere immediately.'
               : 'Sign in with Google to sync your custom AI pieces and FEN positions across sessions, track Standard and Custom Elo, and appear on the leaderboard.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 flex-wrap w-full md:w-auto">
           <div
             role="tablist"
             aria-label="Account sections"
-            className="inline-flex items-center p-1 rounded-md bg-[#1B212A] border border-white/10"
+            className="inline-flex flex-1 md:flex-initial items-center p-1 rounded-md bg-[#1B212A] border border-white/10"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'profile'}
               onClick={() => setActiveTab('profile')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex-1 md:flex-initial px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'profile'
                   ? 'bg-[#D4A04B] text-[#13171D]'
                   : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
@@ -196,7 +196,7 @@ export function AccountView({
               role="tab"
               aria-selected={activeTab === 'settings'}
               onClick={() => setActiveTab('settings')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex-1 md:flex-initial justify-center px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'settings'
                   ? 'bg-[#D4A04B] text-[#13171D]'
                   : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
@@ -221,9 +221,9 @@ export function AccountView({
       </div>
 
       {activeTab === 'settings' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left column: Controls */}
-          <div className="lg:col-span-8 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Left column: Controls (appears below live preview on mobile) */}
+          <div className="lg:col-span-8 order-last lg:order-first space-y-8">
             {/* Piece Set Selector */}
             <section className="space-y-3">
               <div className="pb-2 border-b border-white/10 flex items-baseline justify-between gap-4">
@@ -410,8 +410,8 @@ export function AccountView({
             </section>
           </div>
 
-          {/* Right column: Live 4x4 Preview Board */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-3">
+          {/* Right column: Live 4x4 Preview Board (appears at top on mobile for instant visual feedback) */}
+          <aside className="lg:col-span-4 order-first lg:order-last lg:sticky lg:top-24 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">Live preview</h2>
               <span className="text-xs text-[#9AA3B2]">
@@ -442,7 +442,7 @@ export function AccountView({
               };
 
               return (
-                <div className="bg-[#1B212A] border border-white/10 rounded-lg p-4 space-y-3">
+                <div className="bg-[#1B212A] border border-white/10 rounded-lg p-3.5 sm:p-4 space-y-3 max-w-[280px] mx-auto lg:max-w-none">
                   <div className="grid grid-cols-4 aspect-square rounded-md overflow-hidden border border-black/40 shadow-lg">
                     {ranks.map((rank, rIdx) =>
                       files.map((file, fIdx) => {

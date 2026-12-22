@@ -287,16 +287,16 @@ export function BoardEditor({
   };
 
   return (
-    <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <div className="max-w-[1320px] mx-auto px-3 sm:px-6 py-5 sm:py-8 space-y-6 sm:space-y-8">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
           <p className="text-xs font-medium text-[#D4A04B]">Board Editor & FEN Builder</p>
-          <h1 className="font-display text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
+          <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
             Build any position with classic or custom pieces
           </h1>
-          <p className="text-sm text-[#9AA3B2]">
-            Click or drag across the board to place pieces, right-click any square to erase, paste or copy standard and Custom FEN strings, then jump straight into play.
+          <p className="text-xs sm:text-sm text-[#9AA3B2]">
+            Tap or drag across the board to place pieces, pick the Eraser (or right-click) to clear squares, edit standard or Custom FEN strings, then jump straight into play.
           </p>
         </div>
 
@@ -304,7 +304,7 @@ export function BoardEditor({
           <button
             type="button"
             onClick={() => onPlayPosition(currentCustomFen, 'stockfish', state.turn)}
-            className="px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" />
             Play vs Stockfish
@@ -312,14 +312,14 @@ export function BoardEditor({
           <button
             type="button"
             onClick={() => onPlayPosition(currentCustomFen, 'local', 'w')}
-            className="px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer whitespace-nowrap"
           >
             Pass & Play
           </button>
           <button
             type="button"
             onClick={() => onHostPosition(currentCustomFen)}
-            className="px-4 py-2.5 rounded-md bg-[#ECEAE4] hover:bg-white text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-md bg-[#ECEAE4] hover:bg-white text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Users className="w-3.5 h-3.5" />
             Host Online Room
@@ -382,8 +382,26 @@ export function BoardEditor({
             </select>
           </div>
 
-          {/* Interactive Editor Grid */}
-          <div className="w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none">
+          {/* Interactive Editor Grid (supports mouse drag & touch drag painting) */}
+          <div
+            className="w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
+            onTouchMove={(e) => {
+              const touch = e.touches[0];
+              if (!touch) return;
+              const el = document.elementFromPoint(touch.clientX, touch.clientY) as HTMLElement | null;
+              const sqAttr = el?.closest('[data-editor-sq]')?.getAttribute('data-editor-sq');
+              if (!sqAttr) return;
+              const [rs, fs] = sqAttr.split(',');
+              const r = Number(rs);
+              const f = Number(fs);
+              if (Number.isInteger(r) && Number.isInteger(f) && r >= 0 && r < 8 && f >= 0 && f < 8) {
+                applyBrushAt({ rank: r, file: f });
+              }
+            }}
+            onTouchEnd={() => {
+              isPaintingRef.current = false;
+            }}
+          >
             <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
               {displayRanks.map((rank, rIdx) =>
                 displayFiles.map((file, fIdx) => {
@@ -392,6 +410,7 @@ export function BoardEditor({
                   return (
                     <div
                       key={`${rank}-${file}`}
+                      data-editor-sq={`${rank},${file}`}
                       style={{ backgroundColor: isLight ? palette.light : palette.dark }}
                       className="relative flex items-center justify-center cursor-crosshair hover:brightness-110 transition-[filter]"
                       onMouseDown={(e) => {
@@ -413,7 +432,7 @@ export function BoardEditor({
                     >
                       {fIdx === 0 && (
                         <span
-                          className="absolute top-0.5 left-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                          className="absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                           style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                         >
                           {rank + 1}
@@ -421,7 +440,7 @@ export function BoardEditor({
                       )}
                       {rIdx === 7 && (
                         <span
-                          className="absolute bottom-0.5 right-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                          className="absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                           style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                         >
                           {FILES[file]}

@@ -49,7 +49,7 @@ export function CustomLoadoutEditor({
   };
 
   return (
-    <div className="bg-[#1B212A] border border-white/10 rounded-lg p-5 space-y-5">
+    <div className="bg-[#1B212A] border border-white/10 rounded-lg p-3.5 sm:p-5 space-y-4 sm:space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/10">
         <div>
           <h3 className="font-display text-lg font-semibold text-[#ECEAE4]">Custom Army Setup</h3>

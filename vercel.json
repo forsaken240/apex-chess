@@ -23,7 +23,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!api/|stockfish/|src/assets/|assets/).*)",
+      "source": "/((?!api/|stockfish/|src/assets/|assets/|images/).*)",
       "destination": "/index.html"
     }
   ]

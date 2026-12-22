@@ -163,7 +163,7 @@ export function ChessBoard({
     game.mode === 'koth' && (r === 3 || r === 4) && (f === 3 || f === 4);
 
   return (
-    <div className="relative w-full aspect-square select-none rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+    <div className="relative w-full aspect-square select-none touch-none rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
       <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
         {displayRanks.map((rank, rIdx) =>
           displayFiles.map((file, fIdx) => {
@@ -229,21 +229,21 @@ export function ChessBoard({
                   >
                     {tileEffect.turnsRemaining > 0 && (
                       <span
-                        className="absolute top-0.5 right-1 text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] tabular-nums"
+                        className="absolute top-0.5 right-0.5 sm:right-1 text-[7px] sm:text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] tabular-nums"
                       >
                         {tileEffect.turnsRemaining}t
                       </span>
                     )}
                     {tileEffect.turnsRemaining === 0 && (
                       <span
-                        className="absolute top-0.5 right-1 text-[9px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
+                        className="absolute top-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[9px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                       >
                         ∞
                       </span>
                     )}
                     {tileEffect.damageEnemies && (
                       <span
-                        className="absolute bottom-0.5 left-1 text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                        className="absolute bottom-0.5 left-0.5 sm:left-1 text-[7px] sm:text-[8px] font-mono font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                       >
                         !
                       </span>
@@ -307,7 +307,7 @@ export function ChessBoard({
                 {/* Coordinates */}
                 {showCoordinates && fIdx === 0 && (
                   <span
-                    className="absolute top-0.5 left-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                    className="absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                   >
                     {rank + 1}
@@ -315,7 +315,7 @@ export function ChessBoard({
                 )}
                 {showCoordinates && rIdx === 7 && (
                   <span
-                    className="absolute bottom-0.5 right-1 text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                    className="absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                   >
                     {FILES[file]}
@@ -431,20 +431,21 @@ export function ChessBoard({
       {/* Promotion Picker Modal */}
       {pendingPromotion && (
         <div
-          className="absolute inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+          className="absolute inset-0 z-50 bg-black/55 flex items-center justify-center p-2 sm:p-4"
           onClick={onPromotionCancel}
         >
           <div
-            className="bg-[#1B212A] border border-white/15 rounded-lg p-4 shadow-2xl"
+            className="bg-[#1B212A] border border-white/15 rounded-lg p-3 sm:p-4 shadow-2xl max-w-[96%]"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="text-xs font-medium text-[#9AA3B2] mb-3 text-center">Choose promotion</p>
-            <div className="flex items-center gap-2">
+            <p className="text-xs font-medium text-[#9AA3B2] mb-2.5 sm:mb-3 text-center">Choose promotion</p>
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2">
               {promotionOptions.map((pt) => (
                 <button
                   key={pt}
+                  type="button"
                   onClick={() => onPromotionSelect(pt)}
-                  className="w-14 h-14 p-1.5 rounded-md bg-[#252D39] hover:bg-[#D4A04B]/25 border border-white/10 hover:border-[#D4A04B] transition-colors cursor-pointer"
+                  className="w-12 h-12 sm:w-14 sm:h-14 p-1 sm:p-1.5 rounded-md bg-[#252D39] hover:bg-[#D4A04B]/25 border border-white/10 hover:border-[#D4A04B] transition-colors cursor-pointer shrink-0"
                   title={pt.toUpperCase()}
                 >
                   <StandardPieceSvg type={pt} color={pendingPromotion.color} />
