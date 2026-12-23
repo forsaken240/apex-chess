@@ -189,6 +189,11 @@
         "borderColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "texture": { "type": "string", "enum": ["none", "wood", "marble", "linen", "carbon"] },
         "autoContrastCoords": { "type": "boolean" },
+        "lightImageUrl": { "type": "string", "maxLength": 260000 },
+        "darkImageUrl": { "type": "string", "maxLength": 260000 },
+        "boardImageUrl": { "type": "string", "maxLength": 360000 },
+        "imageOpacity": { "type": "number" },
+        "imageFit": { "type": "string", "enum": ["cover", "contain", "repeat"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -212,6 +217,11 @@
         "borderColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
         "texture": { "type": "string", "enum": ["none", "wood", "marble", "linen", "carbon"] },
         "autoContrastCoords": { "type": "boolean" },
+        "lightImageUrl": { "type": "string", "maxLength": 260000 },
+        "darkImageUrl": { "type": "string", "maxLength": 260000 },
+        "boardImageUrl": { "type": "string", "maxLength": 360000 },
+        "imageOpacity": { "type": "number" },
+        "imageFit": { "type": "string", "enum": ["cover", "contain", "repeat"] },
         "likes": { "type": "number" },
         "downloads": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }

@@ -360,6 +360,10 @@ service cloud.firestore {
       return val is string && val.matches('^#[0-9a-fA-F]{6}$');
     }
 
+    function isOptBoardImg(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
     function isValidCustomBoardThemeFields(d) {
       return isStr(d.name, 1, 50)
         && isStr(d.description, 0, 300)
@@ -370,7 +374,12 @@ service cloud.firestore {
         && isHexColor(d.lastMoveColor)
         && isHexColor(d.borderColor)
         && d.texture in ['none', 'wood', 'marble', 'linen', 'carbon']
-        && d.autoContrastCoords is bool;
+        && d.autoContrastCoords is bool
+        && isOptBoardImg(d, 'lightImageUrl', 260000)
+        && isOptBoardImg(d, 'darkImageUrl', 260000)
+        && isOptBoardImg(d, 'boardImageUrl', 360000)
+        && (!('imageOpacity' in d) || (d.imageOpacity is number && d.imageOpacity >= 0.15 && d.imageOpacity <= 1))
+        && (!('imageFit' in d) || d.imageFit in ['cover', 'contain', 'repeat']);
     }
 
     function isValidCustomBoardThemeCreate(userId, themeId) {
@@ -383,7 +392,8 @@ service cloud.firestore {
         && d.keys().hasOnly([
           'id', 'ownerId', 'name', 'description', 'light', 'dark',
           'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
-          'texture', 'autoContrastCoords', 'createdAt', 'updatedAt'
+          'texture', 'autoContrastCoords', 'lightImageUrl', 'darkImageUrl',
+          'boardImageUrl', 'imageOpacity', 'imageFit', 'createdAt', 'updatedAt'
         ])
         && d.id == themeId
         && d.ownerId == userId
@@ -397,7 +407,9 @@ service cloud.firestore {
       let e = existing();
       return d.diff(e).affectedKeys().hasOnly([
           'name', 'description', 'light', 'dark', 'lightCoord', 'darkCoord',
-          'lastMoveColor', 'borderColor', 'texture', 'autoContrastCoords', 'updatedAt'
+          'lastMoveColor', 'borderColor', 'texture', 'autoContrastCoords',
+          'lightImageUrl', 'darkImageUrl', 'boardImageUrl', 'imageOpacity',
+          'imageFit', 'updatedAt'
         ])
         && d.id == e.id
         && d.ownerId == e.ownerId
@@ -416,7 +428,8 @@ service cloud.firestore {
         && d.keys().hasOnly([
           'id', 'authorId', 'authorName', 'name', 'description', 'light', 'dark',
           'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
-          'texture', 'autoContrastCoords', 'likes', 'downloads', 'createdAt'
+          'texture', 'autoContrastCoords', 'lightImageUrl', 'darkImageUrl',
+          'boardImageUrl', 'imageOpacity', 'imageFit', 'likes', 'downloads', 'createdAt'
         ])
         && d.id == themeId
         && d.authorId == request.auth.uid

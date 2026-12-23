@@ -386,6 +386,8 @@ export type BoardTheme = 'walnut' | 'emerald' | 'slate' | 'maple';
 
 export type BoardThemeTexture = 'none' | 'wood' | 'marble' | 'linen' | 'carbon';
 
+export type BoardImageFit = 'cover' | 'contain' | 'repeat';
+
 export interface CustomBoardThemeDef {
   id: string;
   name: string;
@@ -398,6 +400,16 @@ export interface CustomBoardThemeDef {
   borderColor?: string;
   texture: BoardThemeTexture;
   autoContrastCoords?: boolean;
+  /** Optional compressed WebP/JPEG/HTTPS image for light squares */
+  lightImageUrl?: string;
+  /** Optional compressed WebP/JPEG/HTTPS image for dark squares */
+  darkImageUrl?: string;
+  /** Optional compressed WebP/JPEG/HTTPS backdrop spanning the full 8x8 board */
+  boardImageUrl?: string;
+  /** Opacity (0.15 - 1.0) controlling how strongly uploaded images show over base colors */
+  imageOpacity?: number;
+  /** Sizing mode for uploaded square / board images */
+  imageFit?: BoardImageFit;
   authorName?: string;
   authorId?: string;
   createdAt: number;

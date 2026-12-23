@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Download,
   Heart,
+  ImagePlus,
   Loader2,
   LogIn,
   Palette,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type {
+  BoardImageFit,
   BoardTheme,
   BoardThemeTexture,
   CustomBoardThemeDef,
@@ -27,13 +29,22 @@ import {
   BOARD_THEME_PRESETS,
   computeContrastCoordColor,
   deleteWorkshopBoardTheme,
+  estimateBoardThemeImagesKb,
   incrementWorkshopBoardThemeStat,
   listWorkshopBoardThemes,
   publishWorkshopBoardTheme,
+  resizeBoardThemeImage,
   sanitizeHexColor,
+  VALID_BOARD_IMAGE_FITS,
   VALID_BOARD_TEXTURES,
 } from '../lib/workshopStore';
-import { BOARD_TEXTURE_LABELS, getBoardTextureStyle } from './ChessBoard';
+import {
+  BOARD_IMAGE_FIT_LABELS,
+  BOARD_TEXTURE_LABELS,
+  getBoardImageLayerStyle,
+  getBoardTextureStyle,
+  hexWithAlpha,
+} from './ChessBoard';
 import { StandardPieceSvg } from './ChessPieces';
 
 interface WorkshopBoardThemesProps {
@@ -167,37 +178,73 @@ function MiniBoardPreview({
 }: {
   theme: Pick<
     CustomBoardThemeDef,
-    'light' | 'dark' | 'lightCoord' | 'darkCoord' | 'lastMoveColor' | 'borderColor' | 'texture'
+    | 'light'
+    | 'dark'
+    | 'lightCoord'
+    | 'darkCoord'
+    | 'lastMoveColor'
+    | 'borderColor'
+    | 'texture'
+    | 'lightImageUrl'
+    | 'darkImageUrl'
+    | 'boardImageUrl'
+    | 'imageOpacity'
+    | 'imageFit'
   >;
   size?: 'card' | 'full';
 }) {
   const textureStyle = useMemo(() => getBoardTextureStyle(theme.texture), [theme.texture]);
   const lastMove = theme.lastMoveColor || '#D4A04B';
   const border = theme.borderColor || '#2A303B';
+  const imgOpacity = theme.imageOpacity ?? 0.85;
+  const boardBgStyle = getBoardImageLayerStyle(theme.boardImageUrl, theme.imageFit, 'board');
+  const lightImgStyle = getBoardImageLayerStyle(theme.lightImageUrl, theme.imageFit, 'square');
+  const darkImgStyle = getBoardImageLayerStyle(theme.darkImageUrl, theme.imageFit, 'square');
 
   if (size === 'full') {
     const ranks = [7, 6, 5, 4, 3, 2, 1, 0];
     const files = [0, 1, 2, 3, 4, 5, 6, 7];
     return (
       <div
-        className="w-full aspect-square rounded-md overflow-hidden border-2 shadow-[0_20px_50px_rgba(0,0,0,0.5)] select-none"
+        className="relative w-full aspect-square rounded-md overflow-hidden border-2 shadow-[0_20px_50px_rgba(0,0,0,0.5)] select-none"
         style={{ borderColor: border }}
       >
-        <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+        {boardBgStyle && (
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ ...boardBgStyle, opacity: imgOpacity }}
+          />
+        )}
+        <div className="relative z-[1] grid grid-cols-8 grid-rows-8 w-full h-full">
           {ranks.map((rank, rIdx) =>
             files.map((file, fIdx) => {
               const isLight = (rank + file) % 2 === 1;
               const isLast = (rank === 1 && file === 4) || (rank === 3 && file === 4);
               const piece = PREVIEW_8X8_PIECES[`${rank},${file}`];
+              const sqImgStyle = isLight ? lightImgStyle : darkImgStyle;
+              const baseHex = isLight ? theme.light : theme.dark;
+              const sqBg =
+                boardBgStyle && !sqImgStyle
+                  ? hexWithAlpha(baseHex, Math.max(0.22, 1 - imgOpacity * 0.72))
+                  : baseHex;
               return (
                 <div
                   key={`${rank}-${file}`}
                   className="relative flex items-center justify-center"
                   style={{
-                    backgroundColor: isLight ? theme.light : theme.dark,
-                    ...textureStyle,
+                    backgroundColor: sqBg,
+                    ...(!sqImgStyle ? textureStyle : undefined),
                   }}
                 >
+                  {sqImgStyle && (
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{ ...sqImgStyle, opacity: imgOpacity }}
+                    />
+                  )}
+                  {sqImgStyle && textureStyle && (
+                    <div className="absolute inset-0 pointer-events-none" style={textureStyle} />
+                  )}
                   {isLast && (
                     <div
                       className="absolute inset-0 pointer-events-none"
@@ -206,7 +253,7 @@ function MiniBoardPreview({
                   )}
                   {fIdx === 0 && (
                     <span
-                      className="absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[9px] font-mono font-semibold leading-none pointer-events-none opacity-85"
+                      className="absolute top-0.5 left-0.5 sm:left-1 z-10 text-[8px] sm:text-[9px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                       style={{ color: isLight ? theme.lightCoord : theme.darkCoord }}
                     >
                       {rank + 1}
@@ -214,7 +261,7 @@ function MiniBoardPreview({
                   )}
                   {rIdx === 7 && (
                     <span
-                      className="absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[9px] font-mono font-semibold leading-none pointer-events-none opacity-85"
+                      className="absolute bottom-0.5 right-0.5 sm:right-1 z-10 text-[8px] sm:text-[9px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                       style={{ color: isLight ? theme.lightCoord : theme.darkCoord }}
                     >
                       {FILES[file]}
@@ -236,7 +283,7 @@ function MiniBoardPreview({
     );
   }
 
-  // Compact 4x4 card preview
+  // Compact 4x2 card preview
   const ranks = [3, 2, 1, 0];
   const files = [0, 1, 2, 3];
   const samplePieces: Record<string, { type: StandardPieceType; color: PieceColor }> = {
@@ -247,10 +294,16 @@ function MiniBoardPreview({
   };
   return (
     <div
-      className="w-full aspect-[2/1] rounded-md overflow-hidden border-2 select-none"
+      className="relative w-full aspect-[2/1] rounded-md overflow-hidden border-2 select-none"
       style={{ borderColor: border }}
     >
-      <div className="grid grid-cols-4 grid-rows-2 w-full h-full">
+      {boardBgStyle && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ ...boardBgStyle, opacity: imgOpacity }}
+        />
+      )}
+      <div className="relative z-[1] grid grid-cols-4 grid-rows-2 w-full h-full">
         {ranks.slice(0, 2).map((rank, rIdx) =>
           files.map((file, fIdx) => {
             const isLight = (rIdx + fIdx) % 2 === 0;
@@ -265,15 +318,30 @@ function MiniBoardPreview({
                 : rIdx === 1 && fIdx === 3
                 ? samplePieces['0,3']
                 : undefined;
+            const sqImgStyle = isLight ? lightImgStyle : darkImgStyle;
+            const baseHex = isLight ? theme.light : theme.dark;
+            const sqBg =
+              boardBgStyle && !sqImgStyle
+                ? hexWithAlpha(baseHex, Math.max(0.22, 1 - imgOpacity * 0.72))
+                : baseHex;
             return (
               <div
                 key={`${rank}-${file}`}
                 className="relative flex items-center justify-center p-1"
                 style={{
-                  backgroundColor: isLight ? theme.light : theme.dark,
-                  ...textureStyle,
+                  backgroundColor: sqBg,
+                  ...(!sqImgStyle ? textureStyle : undefined),
                 }}
               >
+                {sqImgStyle && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ ...sqImgStyle, opacity: imgOpacity }}
+                  />
+                )}
+                {sqImgStyle && textureStyle && (
+                  <div className="absolute inset-0 pointer-events-none" style={textureStyle} />
+                )}
                 {isLast && (
                   <div
                     className="absolute inset-0 pointer-events-none"
@@ -282,7 +350,7 @@ function MiniBoardPreview({
                 )}
                 {fIdx === 0 && (
                   <span
-                    className="absolute top-0.5 left-1 text-[8px] font-mono font-semibold leading-none opacity-85"
+                    className="absolute top-0.5 left-1 z-10 text-[8px] font-mono font-semibold leading-none opacity-85"
                     style={{ color: isLight ? theme.lightCoord : theme.darkCoord }}
                   >
                     {rIdx === 0 ? '2' : '1'}
@@ -290,7 +358,7 @@ function MiniBoardPreview({
                 )}
                 {rIdx === 1 && (
                   <span
-                    className="absolute bottom-0.5 right-1 text-[8px] font-mono font-semibold leading-none opacity-85"
+                    className="absolute bottom-0.5 right-1 z-10 text-[8px] font-mono font-semibold leading-none opacity-85"
                     style={{ color: isLight ? theme.lightCoord : theme.darkCoord }}
                   >
                     {FILES[fIdx]}
@@ -346,6 +414,21 @@ export function WorkshopBoardThemes({
   const [autoContrastCoords, setAutoContrastCoords] = useState(true);
   const [manualLightCoord, setManualLightCoord] = useState('#314A6B');
   const [manualDarkCoord, setManualDarkCoord] = useState('#C9D6E8');
+  const [lightImageUrl, setLightImageUrl] = useState<string | undefined>(undefined);
+  const [darkImageUrl, setDarkImageUrl] = useState<string | undefined>(undefined);
+  const [boardImageUrl, setBoardImageUrl] = useState<string | undefined>(undefined);
+  const [imageOpacity, setImageOpacity] = useState<number>(0.85);
+  const [imageFit, setImageFit] = useState<BoardImageFit>('cover');
+  const [uploadingImageSlot, setUploadingImageSlot] = useState<'light' | 'dark' | 'board' | null>(null);
+  const lightImgInputRef = useRef<HTMLInputElement | null>(null);
+  const darkImgInputRef = useRef<HTMLInputElement | null>(null);
+  const boardImgInputRef = useRef<HTMLInputElement | null>(null);
+
+  const hasAnyImage = Boolean(lightImageUrl || darkImageUrl || boardImageUrl);
+  const imagesSizeKb = useMemo(
+    () => estimateBoardThemeImagesKb({ lightImageUrl, darkImageUrl, boardImageUrl }),
+    [lightImageUrl, darkImageUrl, boardImageUrl],
+  );
 
   const computedLightCoord = useMemo(
     () =>
@@ -371,6 +454,11 @@ export function WorkshopBoardThemes({
       borderColor: sanitizeHexColor(borderColor, '#1E2B3D'),
       texture,
       autoContrastCoords,
+      ...(lightImageUrl ? { lightImageUrl } : {}),
+      ...(darkImageUrl ? { darkImageUrl } : {}),
+      ...(boardImageUrl ? { boardImageUrl } : {}),
+      imageOpacity,
+      imageFit,
       authorName: playerName || 'Player',
       authorId: user?.uid,
       createdAt: Date.now(),
@@ -388,6 +476,11 @@ export function WorkshopBoardThemes({
       borderColor,
       texture,
       autoContrastCoords,
+      lightImageUrl,
+      darkImageUrl,
+      boardImageUrl,
+      imageOpacity,
+      imageFit,
       playerName,
       user?.uid,
     ],
@@ -443,6 +536,11 @@ export function WorkshopBoardThemes({
     setAutoContrastCoords(true);
     setManualLightCoord('#314A6B');
     setManualDarkCoord('#C9D6E8');
+    setLightImageUrl(undefined);
+    setDarkImageUrl(undefined);
+    setBoardImageUrl(undefined);
+    setImageOpacity(0.85);
+    setImageFit('cover');
   };
 
   const applyPreset = (preset: (typeof BOARD_THEME_PRESETS)[number]) => {
@@ -470,14 +568,53 @@ export function WorkshopBoardThemes({
     setAutoContrastCoords(t.autoContrastCoords !== false);
     setManualLightCoord(t.lightCoord);
     setManualDarkCoord(t.darkCoord);
+    setLightImageUrl(t.lightImageUrl);
+    setDarkImageUrl(t.darkImageUrl);
+    setBoardImageUrl(t.boardImageUrl);
+    setImageOpacity(typeof t.imageOpacity === 'number' ? t.imageOpacity : 0.85);
+    setImageFit(t.imageFit || 'cover');
     setSubTab('studio');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUploadImage = async (slot: 'light' | 'dark' | 'board', file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onError('Please choose a PNG, JPG, WebP, or GIF picture.');
+      return;
+    }
+    setUploadingImageSlot(slot);
+    try {
+      const dataUrl = await resizeBoardThemeImage(file, slot === 'board' ? 'board' : 'square');
+      const nextLight = slot === 'light' ? dataUrl : lightImageUrl;
+      const nextDark = slot === 'dark' ? dataUrl : darkImageUrl;
+      const nextBoard = slot === 'board' ? dataUrl : boardImageUrl;
+      const totalBytes =
+        (nextLight?.length || 0) + (nextDark?.length || 0) + (nextBoard?.length || 0);
+      if (totalBytes > 720000) {
+        onError('Combined board images exceed the 720 KB cloud limit. Remove or swap another image first.');
+        return;
+      }
+      if (slot === 'light') setLightImageUrl(dataUrl);
+      else if (slot === 'dark') setDarkImageUrl(dataUrl);
+      else setBoardImageUrl(dataUrl);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not process image.');
+    } finally {
+      setUploadingImageSlot(null);
+    }
   };
 
   const buildSavableTheme = (): CustomBoardThemeDef | null => {
     const cleanName = name.trim();
     if (!cleanName) {
       onError('Give your board theme a name first.');
+      return null;
+    }
+    const totalBytes =
+      (lightImageUrl?.length || 0) + (darkImageUrl?.length || 0) + (boardImageUrl?.length || 0);
+    if (totalBytes > 720000) {
+      onError('Combined board images exceed the 720 KB cloud limit. Remove or replace a picture.');
       return null;
     }
     return {
@@ -729,7 +866,11 @@ export function WorkshopBoardThemes({
                               </p>
                             </div>
                             <span className="text-[11px] font-mono text-[#6E7887] shrink-0">
-                              {BOARD_TEXTURE_LABELS[item.boardTheme.texture]}
+                              {item.boardTheme.lightImageUrl ||
+                              item.boardTheme.darkImageUrl ||
+                              item.boardTheme.boardImageUrl
+                                ? 'Custom art'
+                                : BOARD_TEXTURE_LABELS[item.boardTheme.texture]}
                             </span>
                           </div>
 
@@ -937,6 +1078,165 @@ export function WorkshopBoardThemes({
                 </div>
               </div>
 
+              {/* Custom Pictures Upload (Light squares, Dark squares, Full board backdrop) */}
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#ECEAE4]">
+                    Custom pictures <span className="font-normal text-[#9AA3B2]">(optional)</span>
+                  </p>
+                  {hasAnyImage && (
+                    <span className="text-[11px] font-mono text-[#9AA3B2] tabular-nums">
+                      {imagesSizeKb} KB / 700 KB
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#9AA3B2] leading-snug">
+                  Upload PNG, JPG, or WebP images for light squares, dark squares, or a full-board background. Pictures auto-compress to stay fast on mobile and sync with your account.
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(
+                    [
+                      {
+                        slot: 'light' as const,
+                        label: 'Light squares',
+                        url: lightImageUrl,
+                        fallbackHex: draftTheme.light,
+                        ref: lightImgInputRef,
+                        clear: () => setLightImageUrl(undefined),
+                        scope: 'square' as const,
+                      },
+                      {
+                        slot: 'dark' as const,
+                        label: 'Dark squares',
+                        url: darkImageUrl,
+                        fallbackHex: draftTheme.dark,
+                        ref: darkImgInputRef,
+                        clear: () => setDarkImageUrl(undefined),
+                        scope: 'square' as const,
+                      },
+                      {
+                        slot: 'board' as const,
+                        label: 'Full board',
+                        url: boardImageUrl,
+                        fallbackHex: '#1B212A',
+                        ref: boardImgInputRef,
+                        clear: () => setBoardImageUrl(undefined),
+                        scope: 'board' as const,
+                      },
+                    ]
+                  ).map((item) => {
+                    const busy = uploadingImageSlot === item.slot;
+                    const previewStyle = getBoardImageLayerStyle(item.url, imageFit, item.scope);
+                    return (
+                      <div
+                        key={item.slot}
+                        className="relative bg-[#13171D] border border-white/10 rounded-md p-2.5 space-y-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => item.ref.current?.click()}
+                          className="relative w-full h-24 sm:h-20 rounded overflow-hidden border border-white/12 flex items-center justify-center cursor-pointer hover:border-[#D4A04B]/70 transition-colors"
+                          style={{
+                            backgroundColor: item.fallbackHex,
+                            ...(item.url ? previewStyle : undefined),
+                          }}
+                          title={item.url ? `Replace ${item.label} picture` : `Upload ${item.label} picture`}
+                        >
+                          {busy ? (
+                            <span className="p-2 rounded-full bg-black/55">
+                              <Loader2 className="w-4 h-4 animate-spin text-[#D4A04B]" />
+                            </span>
+                          ) : !item.url ? (
+                            <span className="px-2.5 py-1.5 rounded bg-black/50 text-[11px] font-medium text-[#ECEAE4] flex items-center gap-1.5">
+                              <ImagePlus className="w-3.5 h-3.5 text-[#D4A04B]" />
+                              Upload
+                            </span>
+                          ) : (
+                            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-medium text-[#ECEAE4]">
+                              Replace
+                            </span>
+                          )}
+                        </button>
+
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#CFD5DF] truncate">
+                            {item.label}
+                          </span>
+                          {item.url && (
+                            <button
+                              type="button"
+                              onClick={item.clear}
+                              className="min-w-[32px] min-h-[32px] sm:min-w-[26px] sm:min-h-[26px] flex items-center justify-center rounded text-[#9AA3B2] hover:text-red-400 hover:bg-white/5 cursor-pointer"
+                              title={`Remove ${item.label} image`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <input
+                          ref={item.ref}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadImage(item.slot, file);
+                          }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {hasAnyImage && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-md bg-[#13171D] border border-white/10">
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-medium text-[#CFD5DF]">Image fit</span>
+                      <div className="inline-flex w-full p-0.5 rounded bg-[#1B212A] border border-white/10">
+                        {VALID_BOARD_IMAGE_FITS.map((fit) => (
+                          <button
+                            key={fit}
+                            type="button"
+                            onClick={() => setImageFit(fit)}
+                            className={`flex-1 min-h-[36px] sm:min-h-0 py-1.5 text-[11px] font-semibold rounded cursor-pointer transition-colors ${
+                              imageFit === fit
+                                ? 'bg-[#D4A04B] text-[#13171D]'
+                                : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
+                            }`}
+                          >
+                            {BOARD_IMAGE_FIT_LABELS[fit]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <label htmlFor="bt-img-opacity" className="font-medium text-[#CFD5DF]">
+                          Image opacity
+                        </label>
+                        <span className="font-mono text-[#D4A04B] tabular-nums">
+                          {Math.round(imageOpacity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        id="bt-img-opacity"
+                        type="range"
+                        min={15}
+                        max={100}
+                        step={5}
+                        value={Math.round(imageOpacity * 100)}
+                        onChange={(e) => setImageOpacity(Number(e.target.value) / 100)}
+                        className="w-full accent-[#D4A04B] cursor-pointer h-6"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Coordinate Colors */}
               <div className="space-y-3 pt-1">
                 <label className="flex items-center gap-2.5 text-xs text-[#CFD5DF] cursor-pointer select-none">
@@ -1010,7 +1310,7 @@ export function WorkshopBoardThemes({
               <div className="flex items-center justify-between pb-2 border-b border-white/10">
                 <h3 className="font-display text-xl font-semibold text-[#ECEAE4]">Live preview</h3>
                 <span className="text-xs text-[#9AA3B2]">
-                  {BOARD_TEXTURE_LABELS[texture]}
+                  {hasAnyImage ? 'Custom art' : BOARD_TEXTURE_LABELS[texture]}
                 </span>
               </div>
               <div className="bg-[#1B212A] border border-white/10 rounded-lg p-3 sm:p-4 space-y-3 max-w-[340px] mx-auto lg:max-w-none">
@@ -1052,7 +1352,10 @@ export function WorkshopBoardThemes({
                             {t.name}
                           </h3>
                           <p className="text-[11px] text-[#9AA3B2] truncate">
-                            {t.description || BOARD_TEXTURE_LABELS[t.texture]}
+                            {t.description ||
+                              (t.lightImageUrl || t.darkImageUrl || t.boardImageUrl
+                                ? 'Custom art'
+                                : BOARD_TEXTURE_LABELS[t.texture])}
                           </p>
                         </div>
                         {isEquipped && (
@@ -1157,14 +1460,51 @@ export function WorkshopBoardThemes({
                     className="p-3 rounded-md bg-[#13171D] border border-white/8 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="grid grid-cols-2 w-10 h-10 rounded overflow-hidden border border-white/15 shrink-0">
-                        <span style={{ backgroundColor: t.light }} />
-                        <span style={{ backgroundColor: t.dark }} />
+                      <div
+                        className="relative grid grid-cols-2 w-10 h-10 rounded overflow-hidden border border-white/15 shrink-0"
+                        style={{ borderColor: t.borderColor || 'rgba(255,255,255,0.15)' }}
+                      >
+                        {t.boardImageUrl && (
+                          <span
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              ...getBoardImageLayerStyle(t.boardImageUrl, t.imageFit, 'board'),
+                              opacity: t.imageOpacity ?? 0.85,
+                            }}
+                          />
+                        )}
+                        <span
+                          className="relative"
+                          style={{
+                            backgroundColor:
+                              t.boardImageUrl && !t.lightImageUrl
+                                ? hexWithAlpha(t.light, Math.max(0.22, 1 - (t.imageOpacity ?? 0.85) * 0.72))
+                                : t.light,
+                            ...(t.lightImageUrl
+                              ? getBoardImageLayerStyle(t.lightImageUrl, t.imageFit, 'square')
+                              : undefined),
+                          }}
+                        />
+                        <span
+                          className="relative"
+                          style={{
+                            backgroundColor:
+                              t.boardImageUrl && !t.darkImageUrl
+                                ? hexWithAlpha(t.dark, Math.max(0.22, 1 - (t.imageOpacity ?? 0.85) * 0.72))
+                                : t.dark,
+                            ...(t.darkImageUrl
+                              ? getBoardImageLayerStyle(t.darkImageUrl, t.imageFit, 'square')
+                              : undefined),
+                          }}
+                        />
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#ECEAE4] truncate">{t.name}</p>
                         <p className="text-[11px] text-[#9AA3B2] truncate">
-                          {BOARD_TEXTURE_LABELS[t.texture]} · {t.light} / {t.dark}
+                          {t.lightImageUrl || t.darkImageUrl || t.boardImageUrl
+                            ? 'Custom art'
+                            : BOARD_TEXTURE_LABELS[t.texture]}{' '}
+                          · {t.light} / {t.dark}
                         </p>
                       </div>
                     </div>

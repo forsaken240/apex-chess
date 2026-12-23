@@ -34,7 +34,9 @@ import type {
 } from '../shared/types';
 import {
   BOARD_THEMES,
+  getBoardImageLayerStyle,
   getBoardTextureStyle,
+  hexWithAlpha,
   useBoardThemePalette,
   useCustomBoardThemes,
 } from './ChessBoard';
@@ -399,8 +401,14 @@ export function BoardEditor({
           </div>
 
           {/* Interactive Editor Grid (supports mouse drag & touch drag painting) */}
+          {(() => {
+            const boardBgStyle = getBoardImageLayerStyle(palette.boardImageUrl, palette.imageFit, 'board');
+            const lightSqImgStyle = getBoardImageLayerStyle(palette.lightImageUrl, palette.imageFit, 'square');
+            const darkSqImgStyle = getBoardImageLayerStyle(palette.darkImageUrl, palette.imageFit, 'square');
+            const imgOpacity = palette.imageOpacity;
+            return (
           <div
-            className="w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
+            className="relative w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
             style={{ borderColor: palette.borderColor }}
             onTouchMove={(e) => {
               const touch = e.touches[0];
@@ -419,16 +427,28 @@ export function BoardEditor({
               isPaintingRef.current = false;
             }}
           >
-            <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+            {boardBgStyle && (
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{ ...boardBgStyle, opacity: imgOpacity }}
+              />
+            )}
+            <div className="relative z-[1] grid grid-cols-8 grid-rows-8 w-full h-full">
               {displayRanks.map((rank, rIdx) =>
                 displayFiles.map((file, fIdx) => {
                   const isLight = (rank + file) % 2 === 1;
                   const piece = state.board[rank][file];
+                  const sqImgStyle = isLight ? lightSqImgStyle : darkSqImgStyle;
+                  const baseHex = isLight ? palette.light : palette.dark;
+                  const sqBg =
+                    boardBgStyle && !sqImgStyle
+                      ? hexWithAlpha(baseHex, Math.max(0.22, 1 - imgOpacity * 0.72))
+                      : baseHex;
                   return (
                     <div
                       key={`${rank}-${file}`}
                       data-editor-sq={`${rank},${file}`}
-                      style={{ backgroundColor: isLight ? palette.light : palette.dark, ...textureStyle }}
+                      style={{ backgroundColor: sqBg, ...(!sqImgStyle ? textureStyle : undefined) }}
                       className="relative flex items-center justify-center cursor-crosshair hover:brightness-110 transition-[filter]"
                       onMouseDown={(e) => {
                         if (e.button === 2) {
@@ -447,9 +467,18 @@ export function BoardEditor({
                         applyBrushAt({ rank, file }, true);
                       }}
                     >
+                      {sqImgStyle && (
+                        <div
+                          className="absolute inset-0 pointer-events-none"
+                          style={{ ...sqImgStyle, opacity: imgOpacity }}
+                        />
+                      )}
+                      {sqImgStyle && textureStyle && (
+                        <div className="absolute inset-0 pointer-events-none" style={textureStyle} />
+                      )}
                       {fIdx === 0 && (
                         <span
-                          className="absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                          className="absolute top-0.5 left-0.5 sm:left-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                           style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                         >
                           {rank + 1}
@@ -457,14 +486,14 @@ export function BoardEditor({
                       )}
                       {rIdx === 7 && (
                         <span
-                          className="absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                          className="absolute bottom-0.5 right-0.5 sm:right-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                           style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                         >
                           {FILES[file]}
                         </span>
                       )}
                       {piece && (
-                        <div className="w-full h-full pointer-events-none">
+                        <div className="relative z-10 w-full h-full pointer-events-none">
                           <PieceRenderer piece={piece} customPieces={customRegistry} />
                         </div>
                       )}
@@ -474,6 +503,8 @@ export function BoardEditor({
               )}
             </div>
           </div>
+            );
+          })()}
 
           {/* Preset starters */}
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#9AA3B2]">

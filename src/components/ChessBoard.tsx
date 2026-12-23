@@ -7,6 +7,7 @@ import {
   previewAbilityTargets,
 } from '../shared/chessEngine';
 import type {
+  BoardImageFit,
   BoardTheme,
   BoardThemeTexture,
   CustomAbility,
@@ -31,6 +32,50 @@ export interface ResolvedBoardPalette {
   lastMoveColor: string;
   borderColor: string;
   texture: BoardThemeTexture;
+  lightImageUrl?: string;
+  darkImageUrl?: string;
+  boardImageUrl?: string;
+  imageOpacity: number;
+  imageFit: BoardImageFit;
+}
+
+export const BOARD_IMAGE_FIT_LABELS: Record<BoardImageFit, string> = {
+  cover: 'Cover',
+  contain: 'Contain',
+  repeat: 'Tile',
+};
+
+export function hexWithAlpha(hex: string, alpha: number): string {
+  const safe = normalizeHexColor(hex, '#808080');
+  const r = parseInt(safe.slice(1, 3), 16);
+  const g = parseInt(safe.slice(3, 5), 16);
+  const b = parseInt(safe.slice(5, 7), 16);
+  const a = Math.max(0, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${a.toFixed(3)})`;
+}
+
+export function getBoardImageLayerStyle(
+  url: string | undefined,
+  fit: BoardImageFit | undefined,
+  scope: 'board' | 'square',
+): CSSProperties | undefined {
+  if (!url) return undefined;
+  const safeFit = fit || 'cover';
+  const safeUrl = url.replace(/"/g, '%22').replace(/\)/g, '%29');
+  if (safeFit === 'repeat') {
+    return {
+      backgroundImage: `url("${safeUrl}")`,
+      backgroundSize: scope === 'board' ? '25% 25%' : '50% 50%',
+      backgroundPosition: 'top left',
+      backgroundRepeat: 'repeat',
+    };
+  }
+  return {
+    backgroundImage: `url("${safeUrl}")`,
+    backgroundSize: safeFit,
+    backgroundPosition: 'center',
+    backgroundRepeat: 'no-repeat',
+  };
 }
 
 export const BOARD_TEXTURE_LABELS: Record<BoardThemeTexture, string> = {
@@ -119,6 +164,14 @@ export function resolveBoardPalette(
         lastMoveColor: custom.lastMoveColor || '#D4A04B',
         borderColor: custom.borderColor || 'rgba(255,255,255,0.15)',
         texture: custom.texture || 'none',
+        lightImageUrl: custom.lightImageUrl,
+        darkImageUrl: custom.darkImageUrl,
+        boardImageUrl: custom.boardImageUrl,
+        imageOpacity:
+          typeof custom.imageOpacity === 'number'
+            ? Math.max(0.15, Math.min(1, custom.imageOpacity))
+            : 0.85,
+        imageFit: custom.imageFit || 'cover',
       };
     }
   }
@@ -128,6 +181,8 @@ export function resolveBoardPalette(
     lastMoveColor: '#D4A04B',
     borderColor: 'rgba(255,255,255,0.15)',
     texture: 'none',
+    imageOpacity: 0.85,
+    imageFit: 'cover',
   };
 }
 
@@ -281,12 +336,24 @@ export function ChessBoard({
   const isHill = (r: number, f: number) =>
     game.mode === 'koth' && (r === 3 || r === 4) && (f === 3 || f === 4);
 
+  const boardBgStyle = getBoardImageLayerStyle(palette.boardImageUrl, palette.imageFit, 'board');
+  const lightSqImgStyle = getBoardImageLayerStyle(palette.lightImageUrl, palette.imageFit, 'square');
+  const darkSqImgStyle = getBoardImageLayerStyle(palette.darkImageUrl, palette.imageFit, 'square');
+  const imgOpacity = palette.imageOpacity;
+
   return (
     <div
       className="relative w-full aspect-square select-none touch-none rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
       style={{ borderColor: palette.borderColor }}
     >
-      <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
+      {/* Full-board uploaded backdrop image */}
+      {boardBgStyle && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{ ...boardBgStyle, opacity: imgOpacity }}
+        />
+      )}
+      <div className="relative z-[1] grid grid-cols-8 grid-rows-8 w-full h-full">
         {displayRanks.map((rank, rIdx) =>
           displayFiles.map((file, fIdx) => {
             const isLight = (rank + file) % 2 === 1;
@@ -316,6 +383,12 @@ export function ChessBoard({
               showMoveJudgments && isLastTo && lastMoveJudgment
                 ? MOVE_JUDGMENT_META[lastMoveJudgment.kind]
                 : null;
+            const sqImgStyle = isLight ? lightSqImgStyle : darkSqImgStyle;
+            const baseHex = isLight ? palette.light : palette.dark;
+            const sqBg =
+              boardBgStyle && !sqImgStyle
+                ? hexWithAlpha(baseHex, Math.max(0.22, 1 - imgOpacity * 0.72))
+                : baseHex;
 
             return (
               <div
@@ -323,8 +396,8 @@ export function ChessBoard({
                 data-square={`${FILES[file]}${rank + 1}`}
                 title={tileTitle}
                 style={{
-                  backgroundColor: isLight ? palette.light : palette.dark,
-                  ...textureStyle,
+                  backgroundColor: sqBg,
+                  ...(!sqImgStyle ? textureStyle : undefined),
                 }}
                 className={`relative flex items-center justify-center transition-transform duration-100 ${
                   interactive ? 'cursor-pointer' : 'cursor-default'
@@ -348,6 +421,16 @@ export function ChessBoard({
                   setDragFrom(null);
                 }}
               >
+                {/* Uploaded square image overlay */}
+                {sqImgStyle && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ ...sqImgStyle, opacity: imgOpacity }}
+                  />
+                )}
+                {sqImgStyle && textureStyle && (
+                  <div className="absolute inset-0 pointer-events-none" style={textureStyle} />
+                )}
                 {/* KOTH Hill subtle marker */}
                 {isHill(rank, file) && (
                   <div className="absolute inset-0 border-2 border-[#D4A04B]/65 bg-[#D4A04B]/12 pointer-events-none" />
@@ -458,7 +541,7 @@ export function ChessBoard({
                 {/* Coordinates */}
                 {showCoordinates && fIdx === 0 && (
                   <span
-                    className="absolute top-0.5 left-0.5 sm:left-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                    className="absolute top-0.5 left-0.5 sm:left-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                   >
                     {rank + 1}
@@ -466,7 +549,7 @@ export function ChessBoard({
                 )}
                 {showCoordinates && rIdx === 7 && (
                   <span
-                    className="absolute bottom-0.5 right-0.5 sm:right-1 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-80"
+                    className="absolute bottom-0.5 right-0.5 sm:right-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
                   >
                     {FILES[file]}

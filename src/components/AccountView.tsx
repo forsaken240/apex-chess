@@ -26,7 +26,9 @@ import { getModeElo } from '../lib/elo';
 import type { MatchHistoryRecord, UserProfile } from '../lib/cloudStore';
 import {
   BOARD_THEMES,
+  getBoardImageLayerStyle,
   getBoardTextureStyle,
+  hexWithAlpha,
   resolveBoardPalette,
   useCustomBoardThemes,
 } from './ChessBoard';
@@ -385,11 +387,42 @@ export function AccountView({
                       }`}
                     >
                       <div
-                        className="grid grid-cols-2 h-10 rounded overflow-hidden border"
+                        className="relative grid grid-cols-2 h-10 rounded overflow-hidden border"
                         style={{ borderColor: ct.borderColor || 'rgba(0,0,0,0.3)' }}
                       >
-                        <span style={{ backgroundColor: ct.light, ...texStyle }} />
-                        <span style={{ backgroundColor: ct.dark, ...texStyle }} />
+                        {ct.boardImageUrl && (
+                          <span
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              ...getBoardImageLayerStyle(ct.boardImageUrl, ct.imageFit, 'board'),
+                              opacity: ct.imageOpacity ?? 0.85,
+                            }}
+                          />
+                        )}
+                        <span
+                          className="relative"
+                          style={{
+                            backgroundColor:
+                              ct.boardImageUrl && !ct.lightImageUrl
+                                ? hexWithAlpha(ct.light, Math.max(0.22, 1 - (ct.imageOpacity ?? 0.85) * 0.72))
+                                : ct.light,
+                            ...(ct.lightImageUrl
+                              ? getBoardImageLayerStyle(ct.lightImageUrl, ct.imageFit, 'square')
+                              : texStyle),
+                          }}
+                        />
+                        <span
+                          className="relative"
+                          style={{
+                            backgroundColor:
+                              ct.boardImageUrl && !ct.darkImageUrl
+                                ? hexWithAlpha(ct.dark, Math.max(0.22, 1 - (ct.imageOpacity ?? 0.85) * 0.72))
+                                : ct.dark,
+                            ...(ct.darkImageUrl
+                              ? getBoardImageLayerStyle(ct.darkImageUrl, ct.imageFit, 'square')
+                              : texStyle),
+                          }}
+                        />
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[#ECEAE4] truncate">
@@ -548,24 +581,51 @@ export function AccountView({
                 return null;
               };
 
+              const boardBgStyle = getBoardImageLayerStyle(t.boardImageUrl, t.imageFit, 'board');
+              const lightImgStyle = getBoardImageLayerStyle(t.lightImageUrl, t.imageFit, 'square');
+              const darkImgStyle = getBoardImageLayerStyle(t.darkImageUrl, t.imageFit, 'square');
+              const imgOpacity = t.imageOpacity;
+
               return (
                 <div className="bg-[#1B212A] border border-white/10 rounded-lg p-3.5 sm:p-4 space-y-3 max-w-[280px] mx-auto lg:max-w-none">
                   <div
-                    className="grid grid-cols-4 aspect-square rounded-md overflow-hidden border-2 shadow-lg"
+                    className="relative aspect-square rounded-md overflow-hidden border-2 shadow-lg"
                     style={{ borderColor: t.borderColor }}
                   >
+                    {boardBgStyle && (
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{ ...boardBgStyle, opacity: imgOpacity }}
+                      />
+                    )}
+                    <div className="relative z-[1] grid grid-cols-4 grid-rows-4 w-full h-full">
                     {ranks.map((rank, rIdx) =>
                       files.map((file, fIdx) => {
                         const isLight = (rIdx + fIdx) % 2 === 0;
                         const item = pieceAt(rank, file);
                         const tile = tileAt(rank, file);
+                        const sqImgStyle = isLight ? lightImgStyle : darkImgStyle;
+                        const baseHex = isLight ? t.light : t.dark;
+                        const sqBg =
+                          boardBgStyle && !sqImgStyle
+                            ? hexWithAlpha(baseHex, Math.max(0.22, 1 - imgOpacity * 0.72))
+                            : baseHex;
                         return (
                           <div
                             key={`${file}${rank}`}
                             className="relative flex items-center justify-center p-1.5"
-                            style={{ backgroundColor: isLight ? t.light : t.dark, ...previewTex }}
+                            style={{ backgroundColor: sqBg, ...(!sqImgStyle ? previewTex : undefined) }}
                             title={tile ? `${tile.label}${tile.hazard ? ' (Hazard)' : ''} · ${tile.turns}t left` : undefined}
                           >
+                            {sqImgStyle && (
+                              <div
+                                className="absolute inset-0 pointer-events-none"
+                                style={{ ...sqImgStyle, opacity: imgOpacity }}
+                              />
+                            )}
+                            {sqImgStyle && previewTex && (
+                              <div className="absolute inset-0 pointer-events-none" style={previewTex} />
+                            )}
                             {tile && (
                               <div
                                 className="absolute inset-0 pointer-events-none"
@@ -628,6 +688,7 @@ export function AccountView({
                         );
                       }),
                     )}
+                    </div>
                   </div>
                   <div className="flex items-center justify-between text-xs text-[#9AA3B2]">
                     <span>{t.label} board</span>

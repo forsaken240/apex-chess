@@ -14,6 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import type {
+  BoardImageFit,
   BoardThemeTexture,
   CustomBoardThemeDef,
   CustomPieceDef,
@@ -598,10 +599,125 @@ export const BOARD_THEME_PRESETS: Array<Omit<CustomBoardThemeDef, 'id' | 'create
   },
 ];
 
+export const VALID_BOARD_IMAGE_FITS: BoardImageFit[] = ['cover', 'contain', 'repeat'];
+const VALID_FIT_SET = new Set<BoardImageFit>(VALID_BOARD_IMAGE_FITS);
+
+export function sanitizeBoardImageFit(raw: unknown): BoardImageFit {
+  return VALID_FIT_SET.has(raw as BoardImageFit) ? (raw as BoardImageFit) : 'cover';
+}
+
+export function sanitizeBoardImageOpacity(raw: unknown): number {
+  const n = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 0.85;
+  return Math.max(0.15, Math.min(1, Math.round(n * 100) / 100));
+}
+
+export function isSafeBoardThemeImageUrl(url: unknown, maxLen: number): url is string {
+  if (typeof url !== 'string' || url === '') return false;
+  if (url.length > maxLen) return false;
+  return (
+    url.startsWith('data:image/png;base64,') ||
+    url.startsWith('data:image/jpeg;base64,') ||
+    url.startsWith('data:image/webp;base64,') ||
+    url.startsWith('data:image/gif;base64,') ||
+    url.startsWith('/images/') ||
+    url.startsWith('https://')
+  );
+}
+
+export function estimateBoardThemeImagesKb(theme: {
+  lightImageUrl?: string;
+  darkImageUrl?: string;
+  boardImageUrl?: string;
+}): number {
+  const bytes =
+    (theme.lightImageUrl?.length || 0) +
+    (theme.darkImageUrl?.length || 0) +
+    (theme.boardImageUrl?.length || 0);
+  return Math.round((bytes / 1024) * 10) / 10;
+}
+
+/**
+ * Compresses an uploaded board theme picture to a crisp WebP/JPEG data URL
+ * so light square, dark square, and full-board images stay well inside
+ * Firestore's 1 MB document limit and load instantaneously on mobile.
+ */
+export async function resizeBoardThemeImage(
+  file: File,
+  kind: 'square' | 'board',
+): Promise<string> {
+  const targetSize = kind === 'board' ? 640 : 256;
+  const maxChars = kind === 'board' ? 350000 : 240000;
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetSize;
+        canvas.height = targetSize;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas is unavailable in this browser.'));
+          return;
+        }
+        ctx.clearRect(0, 0, targetSize, targetSize);
+        // Center-crop to square so board squares and full boards fill cleanly without distortion
+        const scale = Math.max(targetSize / img.width, targetSize / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        const dx = (targetSize - w) / 2;
+        const dy = (targetSize - h) / 2;
+        ctx.drawImage(img, dx, dy, w, h);
+
+        let url = canvas.toDataURL('image/webp', kind === 'board' ? 0.76 : 0.8);
+        if (!url.startsWith('data:image/webp') || url.length > maxChars * 0.75) {
+          url = canvas.toDataURL('image/webp', 0.56);
+        }
+        if (!url.startsWith('data:image/webp') || url.length > maxChars * 0.9) {
+          const jpgCanvas = document.createElement('canvas');
+          jpgCanvas.width = targetSize;
+          jpgCanvas.height = targetSize;
+          const jctx = jpgCanvas.getContext('2d');
+          if (jctx) {
+            jctx.fillStyle = '#181D25';
+            jctx.fillRect(0, 0, targetSize, targetSize);
+            jctx.drawImage(canvas, 0, 0);
+            url = jpgCanvas.toDataURL('image/jpeg', 0.68);
+          }
+        }
+        if (url.length > maxChars) {
+          const smallSize = kind === 'board' ? 420 : 160;
+          const sCanvas = document.createElement('canvas');
+          sCanvas.width = smallSize;
+          sCanvas.height = smallSize;
+          const sctx = sCanvas.getContext('2d');
+          if (sctx) {
+            sctx.drawImage(canvas, 0, 0, smallSize, smallSize);
+            url = sCanvas.toDataURL('image/jpeg', 0.62);
+          }
+        }
+        if (url.length > maxChars) {
+          reject(new Error('Image is still too large after compression. Try a simpler image.'));
+          return;
+        }
+        resolve(url);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function parseCustomBoardThemeDoc(id: string, d: Record<string, unknown>, ownerFallback?: string): CustomBoardThemeDef {
   const light = sanitizeHexColor(d.light, '#E9DEC8');
   const dark = sanitizeHexColor(d.dark, '#7A5438');
   const autoContrastCoords = d.autoContrastCoords !== false;
+  const lightImageUrl = isSafeBoardThemeImageUrl(d.lightImageUrl, 260000) ? d.lightImageUrl : undefined;
+  const darkImageUrl = isSafeBoardThemeImageUrl(d.darkImageUrl, 260000) ? d.darkImageUrl : undefined;
+  const boardImageUrl = isSafeBoardThemeImageUrl(d.boardImageUrl, 360000) ? d.boardImageUrl : undefined;
   return {
     id,
     name: String(d.name || 'Custom Theme').slice(0, 50),
@@ -614,6 +730,11 @@ function parseCustomBoardThemeDoc(id: string, d: Record<string, unknown>, ownerF
     borderColor: sanitizeHexColor(d.borderColor, '#2A303B'),
     texture: sanitizeBoardTexture(d.texture),
     autoContrastCoords,
+    ...(lightImageUrl ? { lightImageUrl } : {}),
+    ...(darkImageUrl ? { darkImageUrl } : {}),
+    ...(boardImageUrl ? { boardImageUrl } : {}),
+    imageOpacity: sanitizeBoardImageOpacity(d.imageOpacity),
+    imageFit: sanitizeBoardImageFit(d.imageFit),
     authorName: typeof d.authorName === 'string' ? d.authorName : undefined,
     authorId: typeof d.authorId === 'string' ? d.authorId : ownerFallback,
     createdAt: toMillis(d.createdAt),
@@ -658,6 +779,19 @@ export async function saveUserCustomBoardTheme(
   const darkCoord = autoContrastCoords
     ? computeContrastCoordColor(dark, light)
     : sanitizeHexColor(themeDef.darkCoord, computeContrastCoordColor(dark, light));
+  const lightImageUrl = isSafeBoardThemeImageUrl(themeDef.lightImageUrl, 260000)
+    ? themeDef.lightImageUrl
+    : '';
+  const darkImageUrl = isSafeBoardThemeImageUrl(themeDef.darkImageUrl, 260000)
+    ? themeDef.darkImageUrl
+    : '';
+  const boardImageUrl = isSafeBoardThemeImageUrl(themeDef.boardImageUrl, 360000)
+    ? themeDef.boardImageUrl
+    : '';
+  const totalBytes = lightImageUrl.length + darkImageUrl.length + boardImageUrl.length;
+  if (totalBytes > 720000) {
+    throw new Error('Uploaded board images exceed the 720 KB cloud limit. Remove or swap a picture.');
+  }
   const docRef = doc(db, 'users', uid, 'customBoardThemes', safeId);
   const baseFields = {
     name: (themeDef.name.trim() || 'Custom Theme').slice(0, 50),
@@ -670,6 +804,11 @@ export async function saveUserCustomBoardTheme(
     borderColor: sanitizeHexColor(themeDef.borderColor, '#2A303B'),
     texture: sanitizeBoardTexture(themeDef.texture),
     autoContrastCoords,
+    lightImageUrl,
+    darkImageUrl,
+    boardImageUrl,
+    imageOpacity: sanitizeBoardImageOpacity(themeDef.imageOpacity),
+    imageFit: sanitizeBoardImageFit(themeDef.imageFit),
     updatedAt: serverTimestamp(),
   };
   try {
@@ -751,6 +890,21 @@ export async function publishWorkshopBoardTheme(opts: {
   const borderColor = sanitizeHexColor(opts.boardTheme.borderColor, '#2A303B');
   const texture = sanitizeBoardTexture(opts.boardTheme.texture);
   const description = (opts.boardTheme.description || '').slice(0, 300);
+  const lightImageUrl = isSafeBoardThemeImageUrl(opts.boardTheme.lightImageUrl, 260000)
+    ? opts.boardTheme.lightImageUrl
+    : '';
+  const darkImageUrl = isSafeBoardThemeImageUrl(opts.boardTheme.darkImageUrl, 260000)
+    ? opts.boardTheme.darkImageUrl
+    : '';
+  const boardImageUrl = isSafeBoardThemeImageUrl(opts.boardTheme.boardImageUrl, 360000)
+    ? opts.boardTheme.boardImageUrl
+    : '';
+  const imageOpacity = sanitizeBoardImageOpacity(opts.boardTheme.imageOpacity);
+  const imageFit = sanitizeBoardImageFit(opts.boardTheme.imageFit);
+
+  if (lightImageUrl.length + darkImageUrl.length + boardImageUrl.length > 720000) {
+    throw new Error('Uploaded board images exceed the 720 KB Workshop limit. Use smaller pictures.');
+  }
 
   const payload = {
     id: safeId,
@@ -766,6 +920,11 @@ export async function publishWorkshopBoardTheme(opts: {
     borderColor,
     texture,
     autoContrastCoords,
+    lightImageUrl,
+    darkImageUrl,
+    boardImageUrl,
+    imageOpacity,
+    imageFit,
     likes: 0,
     downloads: 0,
     createdAt: serverTimestamp(),
@@ -789,6 +948,11 @@ export async function publishWorkshopBoardTheme(opts: {
         borderColor,
         texture,
         autoContrastCoords,
+        ...(lightImageUrl ? { lightImageUrl } : {}),
+        ...(darkImageUrl ? { darkImageUrl } : {}),
+        ...(boardImageUrl ? { boardImageUrl } : {}),
+        imageOpacity,
+        imageFit,
         authorId: opts.uid,
         authorName: cleanAuthor,
         createdAt: Date.now(),
