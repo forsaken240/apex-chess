@@ -48,10 +48,13 @@ const ai = new GoogleGenAI({
 const app = express();
 app.use(express.json({ limit: '8mb' }));
 
-// Ensure Stockfish WASM gets the right MIME type
+// Ensure Stockfish WASM gets the right MIME type and OAuth popups keep window.opener
 app.use((req, res, next) => {
   if (req.path.endsWith('.wasm')) {
     res.type('application/wasm');
+  }
+  if (!req.path.startsWith('/api/')) {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   }
   next();
 });

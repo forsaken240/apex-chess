@@ -1953,6 +1953,9 @@ app.use((req, res, next) => {
   if (req.path.endsWith(".wasm")) {
     res.type("application/wasm");
   }
+  if (!req.path.startsWith("/api/")) {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  }
   next();
 });
 app.get("/api/health", (_req, res) => {

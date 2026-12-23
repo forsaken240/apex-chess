@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Grid3X3, Play, Store, User as UserIcon, Wand2 } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { createInitialGameState, enemyOf, parseCustomFEN } from './shared/chessEngine';
 import {
   DEFAULT_BOT_LOADOUT,
@@ -31,8 +31,12 @@ import { I18nProvider, isAppLanguage, translate } from './lib/i18n';
 import { soundEngine } from './game/soundEngine';
 import {
   auth,
-  googleProvider,
+  checkGoogleRedirectResult,
+  formatAuthError,
+  isEmbeddedIframe,
   parseFirestoreErrorMessage,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
   testConnection,
 } from './lib/firebase';
 import { approxStockfishElo, DEFAULT_ELO, getModeElo } from './lib/elo';
@@ -265,6 +269,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authSuggestRedirect, setAuthSuggestRedirect] = useState(false);
   const [isLoadingAccountData, setIsLoadingAccountData] = useState(false);
   const [cloudPositions, setCloudPositions] = useState<SavedPosition[]>([]);
   const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>([]);
@@ -276,6 +281,7 @@ export default function App() {
   } | null>(null);
   const matchSessionIdRef = useRef<string>(`s-${Date.now().toString(36)}`);
   const recordedMatchKeyRef = useRef<string | null>(null);
+  const signInInFlightRef = useRef(false);
 
   const showError = useCallback((msg: string) => {
     setToastError(msg);
@@ -284,9 +290,16 @@ export default function App() {
     }, 4000);
   }, []);
 
-  // Verify Firestore connection once on boot
+  // Verify Firestore connection and handle standalone redirect sign-in results on boot
   useEffect(() => {
     void testConnection();
+    if (!isEmbeddedIframe()) {
+      void checkGoogleRedirectResult().catch((err) => {
+        const formatted = formatAuthError(err);
+        setAuthError(formatted.message);
+        setAuthSuggestRedirect(false);
+      });
+    }
   }, []);
 
   // Subscribe to Google Auth state and sync profile, custom pieces, positions, matches, and leaderboard
@@ -403,13 +416,32 @@ export default function App() {
   }, [showError]);
 
   const handleGoogleSignIn = useCallback(async () => {
+    if (signInInFlightRef.current) return;
+    signInInFlightRef.current = true;
     setAuthError(null);
+    setAuthSuggestRedirect(false);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      setAuthError(msg);
-      showError(msg);
+      const formatted = formatAuthError(err);
+      setAuthError(formatted.message);
+      setAuthSuggestRedirect(formatted.suggestRedirect);
+      showError(formatted.message);
+    } finally {
+      signInInFlightRef.current = false;
+    }
+  }, [showError]);
+
+  const handleGoogleRedirectSignIn = useCallback(async () => {
+    if (isEmbeddedIframe()) return;
+    setAuthError(null);
+    setAuthSuggestRedirect(false);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setAuthError(formatted.message);
+      showError(formatted.message);
     }
   }, [showError]);
 
@@ -1312,11 +1344,13 @@ export default function App() {
             leaderboard={leaderboard}
             isLoadingData={isLoadingAccountData}
             authError={authError}
+            authSuggestRedirect={authSuggestRedirect}
             preferences={preferences}
             sampleCustomPiece={customPieces[0]}
             customPieceSets={customPieceSets}
             onUpdatePreferences={updatePreferences}
             onSignIn={handleGoogleSignIn}
+            onSignInWithRedirect={handleGoogleRedirectSignIn}
             onSignOut={handleSignOut}
             onUpdateDisplayName={handleUpdateProfileName}
             onRefreshLeaderboard={handleRefreshLeaderboard}

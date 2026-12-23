@@ -51,11 +51,13 @@ interface AccountViewProps {
   leaderboard: UserProfile[];
   isLoadingData: boolean;
   authError: string | null;
+  authSuggestRedirect?: boolean;
   preferences: UserPreferences;
   sampleCustomPiece?: CustomPieceDef;
   customPieceSets?: CustomPieceSetDef[];
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
   onSignIn: () => Promise<void>;
+  onSignInWithRedirect?: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onUpdateDisplayName: (nextName: string) => Promise<void>;
   onRefreshLeaderboard: () => Promise<void>;
@@ -125,11 +127,13 @@ export function AccountView({
   leaderboard,
   isLoadingData,
   authError,
+  authSuggestRedirect = false,
   preferences,
   sampleCustomPiece,
   customPieceSets = [],
   onUpdatePreferences,
   onSignIn,
+  onSignInWithRedirect,
   onSignOut,
   onUpdateDisplayName,
   onRefreshLeaderboard,
@@ -744,8 +748,18 @@ export function AccountView({
       ) : (
         <>
       {authError && (
-        <div className="p-3.5 rounded-md bg-red-500/12 border border-red-500/35 text-xs text-red-200">
-          {authError}
+        <div className="p-3.5 rounded-md bg-red-500/12 border border-red-500/35 text-xs text-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span>{authError}</span>
+          {authSuggestRedirect && onSignInWithRedirect && (
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={() => void onSignInWithRedirect()}
+              className="px-3.5 py-2 min-h-[36px] rounded-md bg-[#ECEAE4] hover:bg-white text-[#13171D] text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              Sign in with Redirect
+            </button>
+          )}
         </div>
       )}
 
