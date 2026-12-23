@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Check,
+  Globe,
   Loader2,
   LogIn,
   LogOut,
@@ -23,6 +24,7 @@ import {
   type UserPreferences,
 } from '../shared/types';
 import { getModeElo } from '../lib/elo';
+import { APP_LANGUAGES, useI18n } from '../lib/i18n';
 import type { MatchHistoryRecord, UserProfile } from '../lib/cloudStore';
 import {
   BOARD_THEMES,
@@ -137,6 +139,7 @@ export function AccountView({
   const [activeTab, setActiveTab] = useState<'profile' | 'settings'>('profile');
   const [leaderboardMode, setLeaderboardMode] = useState<'overall' | ChessMode>('overall');
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
+  const { language, t } = useI18n();
   const [editingName, setEditingName] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
@@ -174,16 +177,12 @@ export function AccountView({
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-10">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 sm:pb-6 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">Player Account & Settings</p>
+          <p className="text-xs font-medium text-[#D4A04B]">{t('account.eyebrow')}</p>
           <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
-            {activeTab === 'settings'
-              ? 'Customize pieces, board & display'
-              : 'Save your pieces and climb the Elo ladder'}
+            {activeTab === 'settings' ? t('account.titleSettings') : t('account.titleProfile')}
           </h1>
           <p className="text-xs sm:text-sm text-[#9AA3B2]">
-            {activeTab === 'settings'
-              ? 'Pick your chess piece set, board palette, custom piece frame, and match display preferences. Changes update everywhere immediately.'
-              : 'Sign in with Google to sync your custom AI pieces and FEN positions across sessions, track Standard and Custom Elo, and appear on the leaderboard.'}
+            {activeTab === 'settings' ? t('account.descSettings') : t('account.descProfile')}
           </p>
         </div>
 
@@ -204,7 +203,7 @@ export function AccountView({
                   : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
               }`}
             >
-              Profile & Elo
+              {t('account.tabProfile')}
             </button>
             <button
               type="button"
@@ -218,7 +217,7 @@ export function AccountView({
               }`}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              Settings
+              {t('account.tabSettings')}
             </button>
           </div>
 
@@ -229,7 +228,7 @@ export function AccountView({
               className="px-4 py-2 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#2A3342] border border-white/10 rounded-md flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Sign Out
+              {t('account.signOut')}
             </button>
           )}
         </div>
@@ -239,11 +238,50 @@ export function AccountView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Left column: Controls (appears below live preview on mobile) */}
           <div className="lg:col-span-8 order-last lg:order-first space-y-8">
+            {/* Language Selector */}
+            <section className="space-y-3">
+              <div className="pb-2 border-b border-white/10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4] flex items-center gap-2">
+                  <Globe className="w-5 h-5 text-[#D4A04B]" />
+                  {t('settings.language')}
+                </h2>
+                <span className="text-xs text-[#9AA3B2]">{t('settings.languageDesc')}</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                {APP_LANGUAGES.map((opt) => {
+                  const selected = language === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onUpdatePreferences({ language: opt.code })}
+                      className={`text-left px-3.5 py-2.5 min-h-[48px] rounded-lg border transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#ECEAE4] truncate">
+                          {opt.nativeLabel}
+                        </p>
+                        <p className="text-[11px] text-[#9AA3B2] truncate">{opt.label}</p>
+                      </div>
+                      {selected && <Check className="w-4 h-4 text-[#D4A04B] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
             {/* Piece Set Selector */}
             <section className="space-y-3">
               <div className="pb-2 border-b border-white/10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Piece set</h2>
-                <span className="text-xs text-[#9AA3B2]">Applies to every board and preview</span>
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+                  {t('settings.pieceSet')}
+                </h2>
+                <span className="text-xs text-[#9AA3B2]">{t('settings.pieceSetDesc')}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {PIECE_SETS.map((set) => {
@@ -343,7 +381,9 @@ export function AccountView({
             {/* Board Theme Selector */}
             <section className="space-y-3">
               <div className="pb-2 border-b border-white/10">
-                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">Board theme</h2>
+                <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+                  {t('settings.boardTheme')}
+                </h2>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((themeKey) => {
@@ -440,9 +480,9 @@ export function AccountView({
             <section className="space-y-3">
               <div className="pb-2 border-b border-white/10 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
-                  Custom piece frame
+                  {t('settings.customFrame')}
                 </h2>
-                <span className="text-xs text-[#9AA3B2]">Used for AI-created pieces</span>
+                <span className="text-xs text-[#9AA3B2]">{t('settings.customFrameDesc')}</span>
               </div>
               <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
                 {CUSTOM_FRAME_OPTIONS.map((opt) => {
@@ -498,37 +538,37 @@ export function AccountView({
             <section className="space-y-2">
               <div className="pb-2 border-b border-white/10">
                 <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
-                  Display & audio
+                  {t('settings.displayAudio')}
                 </h2>
               </div>
               <div className="bg-[#1B212A] border border-white/10 rounded-lg px-4 sm:px-5 divide-y divide-white/8">
                 <ToggleRow
-                  label="Show board coordinates"
-                  description="Display file letters (a–h) and rank numbers (1–8) along the board edges."
+                  label={t('settings.showCoords')}
+                  description={t('settings.showCoordsDesc')}
                   checked={preferences.showCoordinates}
                   onChange={(next) => onUpdatePreferences({ showCoordinates: next })}
                 />
                 <ToggleRow
-                  label="Show painted tile effects"
-                  description="Render custom ability square tints, labels, turn counters, and hazard markers."
+                  label={t('settings.showTileEffects')}
+                  description={t('settings.showTileEffectsDesc')}
                   checked={preferences.showTileEffects}
                   onChange={(next) => onUpdatePreferences({ showTileEffects: next })}
                 />
                 <ToggleRow
-                  label="Enable premoves"
-                  description="Queue your next move during the opponent's turn online or vs Stockfish."
+                  label={t('settings.premoves')}
+                  description={t('settings.premovesDesc')}
                   checked={preferences.premovesEnabled ?? true}
                   onChange={(next) => onUpdatePreferences({ premovesEnabled: next })}
                 />
                 <ToggleRow
-                  label="Show move judgments"
-                  description="Display Brilliant, Great, Best, Book, Inaccuracy, Mistake, Miss, and Blunder badges."
+                  label={t('settings.moveJudgments')}
+                  description={t('settings.moveJudgmentsDesc')}
                   checked={preferences.showMoveJudgments ?? true}
                   onChange={(next) => onUpdatePreferences({ showMoveJudgments: next })}
                 />
                 <ToggleRow
-                  label="Sound effects"
-                  description="Play move, capture, check, and ability audio cues during matches."
+                  label={t('settings.sound')}
+                  description={t('settings.soundDesc')}
                   checked={preferences.soundEnabled}
                   onChange={(next) => onUpdatePreferences({ soundEnabled: next })}
                   icon={
@@ -540,16 +580,16 @@ export function AccountView({
                   }
                 />
               </div>
-              <p className="text-xs text-[#6E7887] pt-1">
-                Preferences save automatically in this browser.
-              </p>
+              <p className="text-xs text-[#6E7887] pt-1">{t('settings.savedNote')}</p>
             </section>
           </div>
 
           {/* Right column: Live 4x4 Preview Board (appears at top on mobile for instant visual feedback) */}
           <aside className="lg:col-span-4 order-first lg:order-last lg:sticky lg:top-24 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">Live preview</h2>
+              <h2 className="font-display text-xl font-semibold text-[#ECEAE4]">
+                {t('settings.livePreview')}
+              </h2>
               <span className="text-xs text-[#9AA3B2] truncate max-w-[160px]">
                 {PIECE_SETS.find((p) => p.id === preferences.pieceSet)?.label ??
                   (typeof preferences.pieceSet === 'string' && preferences.pieceSet.startsWith('custom:')

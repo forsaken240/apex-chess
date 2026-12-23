@@ -13,6 +13,7 @@ import {
 import type { CustomAbility, CustomPieceDef } from '../shared/types';
 import { STARTER_CUSTOM_PIECES } from '../shared/starterPieces';
 import { CustomPieceAvatar } from './ChessPieces';
+import { useI18n } from '../lib/i18n';
 
 interface PieceForgeProps {
   pieces: CustomPieceDef[];
@@ -88,6 +89,7 @@ export function PieceForge({
   onPlayCustomNow,
   onShareToWorkshop,
 }: PieceForgeProps) {
+  const { t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -321,13 +323,11 @@ export function PieceForge({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 pb-5 sm:pb-6 border-b border-white/10">
         <div className="space-y-2 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">AI Custom Piece Forge</p>
+          <p className="text-xs font-medium text-[#D4A04B]">{t('forge.eyebrow')}</p>
           <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
-            Design any piece with unlimited abilities
+            {t('forge.title')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#9AA3B2] leading-relaxed">
-            Name your piece, upload custom artwork, and describe whatever rules you want—from a 9x9 tactical nuke to teleporting laser bishops. Stack as many abilities as you like and take them straight into Custom Mode.
-          </p>
+          <p className="text-xs sm:text-sm text-[#9AA3B2] leading-relaxed">{t('forge.desc')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
           <button
@@ -335,13 +335,13 @@ export function PieceForge({
             className="flex-1 sm:flex-initial justify-center px-4 py-2.5 text-xs font-medium text-[#ECEAE4] bg-[#1E2530] hover:bg-[#27303E] border border-white/10 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            New Piece
+            {t('forge.newPiece')}
           </button>
           <button
             onClick={() => onPlayCustomNow(compiledPiece?.id)}
             className="flex-1 sm:flex-initial justify-center px-4 py-2.5 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Play Custom Mode
+            {t('forge.playCustom')}
           </button>
         </div>
       </div>

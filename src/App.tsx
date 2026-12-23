@@ -11,6 +11,7 @@ import {
 import {
   TIME_CONTROLS,
   type ActiveAbilityRequest,
+  type AppLanguage,
   type BoardTheme,
   type ChessMode,
   type CustomBoardThemeDef,
@@ -26,6 +27,7 @@ import {
   type TimeControl,
   type UserPreferences,
 } from './shared/types';
+import { I18nProvider, isAppLanguage, translate } from './lib/i18n';
 import { soundEngine } from './game/soundEngine';
 import {
   auth,
@@ -107,6 +109,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   soundEnabled: true,
   premovesEnabled: true,
   showMoveJudgments: true,
+  language: 'en',
 };
 
 function loadSavedPreferences(): UserPreferences {
@@ -126,6 +129,7 @@ function loadSavedPreferences(): UserPreferences {
       soundEnabled: parsed.soundEnabled ?? DEFAULT_PREFERENCES.soundEnabled,
       premovesEnabled: parsed.premovesEnabled ?? DEFAULT_PREFERENCES.premovesEnabled,
       showMoveJudgments: parsed.showMoveJudgments ?? DEFAULT_PREFERENCES.showMoveJudgments,
+      language: isAppLanguage(parsed.language) ? parsed.language : DEFAULT_PREFERENCES.language,
     };
   } catch {
     return DEFAULT_PREFERENCES;
@@ -1100,7 +1104,13 @@ export default function App() {
     showError,
   ]);
 
+  const activeLanguage: AppLanguage = isAppLanguage(preferences.language)
+    ? preferences.language
+    : 'en';
+  const t = (key: Parameters<typeof translate>[1]) => translate(activeLanguage, key);
+
   return (
+    <I18nProvider language={activeLanguage}>
     <BoardThemeProvider customBoardThemes={customBoardThemes}>
     <PieceAppearanceProvider
       pieceSet={preferences.pieceSet}
@@ -1129,7 +1139,7 @@ export default function App() {
                 view === 'lobby' ? 'text-[#ECEAE4]' : ''
               }`}
             >
-              Play
+              {t('nav.play')}
             </button>
             <button
               type="button"
@@ -1138,7 +1148,7 @@ export default function App() {
                 view === 'editor' ? 'text-[#D4A04B]' : ''
               }`}
             >
-              FEN Builder
+              {t('nav.fenBuilder')}
             </button>
             <button
               type="button"
@@ -1147,7 +1157,7 @@ export default function App() {
                 view === 'forge' ? 'text-[#D4A04B]' : ''
               }`}
             >
-              Piece Forge
+              {t('nav.pieceForge')}
             </button>
             <button
               type="button"
@@ -1156,7 +1166,7 @@ export default function App() {
                 view === 'workshop' ? 'text-[#D4A04B]' : ''
               }`}
             >
-              Workshop
+              {t('nav.workshop')}
             </button>
             <button
               type="button"
@@ -1167,7 +1177,7 @@ export default function App() {
               }}
               className="hover:text-[#ECEAE4] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Multiplayer
+              {t('nav.multiplayer')}
             </button>
             <button
               type="button"
@@ -1176,7 +1186,7 @@ export default function App() {
                 view === 'account' ? 'text-[#D4A04B]' : ''
               }`}
             >
-              {profile ? `Account · ${profile.elo}` : 'Account'}
+              {profile ? `${t('nav.account')} · ${profile.elo}` : t('nav.account')}
             </button>
           </nav>
 
@@ -1187,7 +1197,7 @@ export default function App() {
               onClick={() => launchLocalMatch(selectedMode, 'stockfish')}
               className="px-3.5 sm:px-4 py-2 text-xs font-semibold text-[#13171D] bg-[#D4A04B] hover:bg-[#E0AF5D] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              New Match
+              {t('nav.newMatch')}
             </button>
           </div>
         </div>
@@ -1428,8 +1438,8 @@ export default function App() {
       {/* Quiet footer */}
       <footer className="border-t border-white/8 py-5 px-4 sm:px-6 mt-8">
         <div className="max-w-[1380px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#6E7887] text-center sm:text-left">
-          <span>Apex Chess · Standard, Chess960, Variants & Custom Mode</span>
-          <span>Stockfish 19 · Cloud Multiplayer · AI Custom Piece Forge</span>
+          <span>{t('footer.left')}</span>
+          <span>{t('footer.right')}</span>
         </div>
       </footer>
 
@@ -1443,52 +1453,52 @@ export default function App() {
             <button
               type="button"
               onClick={() => setView('lobby')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors px-0.5 ${
                 view === 'lobby' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
               }`}
             >
               <Play className="w-4 h-4" />
-              <span>Play</span>
+              <span className="truncate max-w-full">{t('nav.play')}</span>
             </button>
             <button
               type="button"
               onClick={() => setView('forge')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors px-0.5 ${
                 view === 'forge' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
               }`}
             >
               <Wand2 className="w-4 h-4" />
-              <span>Forge</span>
+              <span className="truncate max-w-full">{t('nav.forgeShort')}</span>
             </button>
             <button
               type="button"
               onClick={() => setView('editor')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors px-0.5 ${
                 view === 'editor' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
               }`}
             >
               <Grid3X3 className="w-4 h-4" />
-              <span>FEN</span>
+              <span className="truncate max-w-full">{t('nav.fenShort')}</span>
             </button>
             <button
               type="button"
               onClick={() => setView('workshop')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors px-0.5 ${
                 view === 'workshop' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
               }`}
             >
               <Store className="w-4 h-4" />
-              <span>Workshop</span>
+              <span className="truncate max-w-full">{t('nav.workshopShort')}</span>
             </button>
             <button
               type="button"
               onClick={() => setView('account')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer transition-colors px-0.5 ${
                 view === 'account' ? 'text-[#D4A04B]' : 'text-[#9AA3B2]'
               }`}
             >
               <UserIcon className="w-4 h-4" />
-              <span>Account</span>
+              <span className="truncate max-w-full">{t('nav.accountShort')}</span>
             </button>
           </div>
         </nav>
@@ -1496,5 +1506,6 @@ export default function App() {
     </div>
     </PieceAppearanceProvider>
     </BoardThemeProvider>
+    </I18nProvider>
   );
 }

@@ -44,6 +44,7 @@ import {
 import { useBoardThemePalette } from './ChessBoard';
 import { CustomPieceAvatar, PIECE_SETS, StandardPieceSvg } from './ChessPieces';
 import { WorkshopBoardThemes } from './WorkshopBoardThemes';
+import { useI18n } from '../lib/i18n';
 
 interface WorkshopViewProps {
   user: User | null;
@@ -124,6 +125,7 @@ export function WorkshopView({
   onOpenAccount,
   onError,
 }: WorkshopViewProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<WorkshopTab>('pieces');
   const [search, setSearch] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
@@ -474,13 +476,11 @@ export function WorkshopView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">Community Workshop & Studio</p>
+          <p className="text-xs font-medium text-[#D4A04B]">{t('workshop.eyebrow')}</p>
           <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
-            Share pieces, piece sets & board themes
+            {t('workshop.title')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#9AA3B2]">
-            Install community-forged abilities, upload custom artwork for all 12 chess pieces, and design textured board themes you can share with everyone.
-          </p>
+          <p className="text-xs sm:text-sm text-[#9AA3B2]">{t('workshop.subtitle')}</p>
         </div>
 
         {/* Segmented tabs */}
@@ -498,8 +498,8 @@ export function WorkshopView({
               tab === 'pieces' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
-            <span className="sm:hidden">Pieces</span>
-            <span className="hidden sm:inline">Custom Pieces</span>
+            <span className="sm:hidden">{t('workshop.piecesShort')}</span>
+            <span className="hidden sm:inline">{t('workshop.pieces')}</span>
           </button>
           <button
             type="button"
@@ -510,8 +510,8 @@ export function WorkshopView({
               tab === 'sets' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
-            <span className="sm:hidden">Sets</span>
-            <span className="hidden sm:inline">Piece Sets</span>
+            <span className="sm:hidden">{t('workshop.setsShort')}</span>
+            <span className="hidden sm:inline">{t('workshop.sets')}</span>
           </button>
           <button
             type="button"
@@ -522,8 +522,8 @@ export function WorkshopView({
               tab === 'themes' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
-            <span className="sm:hidden">Themes</span>
-            <span className="hidden sm:inline">Board Themes</span>
+            <span className="sm:hidden">{t('workshop.themesShort')}</span>
+            <span className="hidden sm:inline">{t('workshop.themes')}</span>
           </button>
           <button
             type="button"
@@ -535,8 +535,8 @@ export function WorkshopView({
             }`}
           >
             <Palette className="w-3.5 h-3.5" />
-            <span className="sm:hidden">Studio</span>
-            <span className="hidden sm:inline">Set Studio</span>
+            <span className="sm:hidden">{t('workshop.studioShort')}</span>
+            <span className="hidden sm:inline">{t('workshop.studio')}</span>
           </button>
         </div>
       </div>
@@ -560,7 +560,7 @@ export function WorkshopView({
           {!user ? (
             <div className="max-w-xl bg-[#1B212A] border border-white/10 rounded-lg p-6 sm:p-8 space-y-4">
               <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
-                Sign in to browse and publish
+                {t('workshop.signInTitle')}
               </h2>
               <p className="text-sm text-[#9AA3B2] leading-relaxed">
                 Sign in with Google to explore shared custom pieces and piece sets from other players, like favorites, and publish your own. You can still design and equip custom piece sets locally right now in the Set Studio tab.
@@ -572,7 +572,7 @@ export function WorkshopView({
                   className="px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  Go to Sign In
+                  {t('workshop.goToSignIn')}
                 </button>
                 <button
                   type="button"
@@ -580,7 +580,7 @@ export function WorkshopView({
                   className="px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Palette className="w-3.5 h-3.5" />
-                  Open Set Studio
+                  {t('workshop.openStudio')}
                 </button>
               </div>
             </div>
@@ -604,9 +604,9 @@ export function WorkshopView({
                     onChange={(e) => setSortMode(e.target.value as SortMode)}
                     className="w-full sm:w-auto px-3 py-2 text-base sm:text-xs bg-[#1B212A] border border-white/10 rounded-md text-[#ECEAE4] focus:border-[#D4A04B] outline-none shrink-0"
                   >
-                    <option value="newest">Newest</option>
-                    <option value="downloads">Most Installed</option>
-                    <option value="likes">Most Liked</option>
+                    <option value="newest">{t('workshop.newest')}</option>
+                    <option value="downloads">{t('workshop.mostInstalled')}</option>
+                    <option value="likes">{t('workshop.mostLiked')}</option>
                   </select>
                 </div>
 
@@ -617,7 +617,7 @@ export function WorkshopView({
                     className="min-h-[40px] sm:min-h-0 px-3 py-2 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/10 text-xs font-medium text-[#ECEAE4] flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${(tab === 'pieces' ? loadingPieces : loadingSets) ? 'animate-spin' : ''}`} />
-                    Refresh
+                    {t('workshop.refresh')}
                   </button>
                   <button
                     type="button"

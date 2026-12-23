@@ -43,6 +43,7 @@ import type {
   VisualEffect,
 } from '../shared/types';
 import { CHESS_MODES } from '../shared/types';
+import { useI18n } from '../lib/i18n';
 import { StockfishClient } from '../game/stockfishClient';
 import { soundEngine } from '../game/soundEngine';
 import { BOARD_THEMES, ChessBoard, useCustomBoardThemes } from './ChessBoard';
@@ -126,6 +127,7 @@ export function GameView({
   onLocalRematch,
   onExit,
 }: GameViewProps) {
+  const { t } = useI18n();
   const customBoardThemes = useCustomBoardThemes();
   const [flipped, setFlipped] = useState(playerRole === 'b');
   const [localMuted, setLocalMuted] = useState(soundEngine.muted);
@@ -768,7 +770,7 @@ export function GameView({
             className="text-xs font-medium text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 min-h-[36px]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Lobby
+            {t('nav.play')}
           </button>
           <span className="text-white/15">|</span>
           <div className="text-sm font-semibold text-[#ECEAE4] truncate">
@@ -795,19 +797,19 @@ export function GameView({
               className="px-2.5 sm:px-3 min-h-[36px] text-xs font-mono font-medium bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">Room </span>
+              <span className="hidden sm:inline">{t('game.room')} </span>
               {roomCode}
             </button>
           )}
           <select
-            aria-label="Board theme"
+            aria-label={t('game.boardTheme')}
             value={theme}
             onChange={(e) => onChangeTheme(e.target.value)}
             className="px-2 min-h-[36px] text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer max-w-[140px] sm:max-w-[180px]"
           >
-            {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
-              <option key={t} value={t}>
-                {BOARD_THEMES[t].label}
+            {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((themeKey) => (
+              <option key={themeKey} value={themeKey}>
+                {BOARD_THEMES[themeKey].label}
               </option>
             ))}
             {customBoardThemes.length > 0 && (
@@ -824,7 +826,7 @@ export function GameView({
             type="button"
             onClick={() => setFlipped((f) => !f)}
             className="w-9 h-9 flex items-center justify-center bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
-            title="Flip board"
+            title={t('game.flipBoard')}
           >
             <RotateCw className="w-4 h-4" />
           </button>
@@ -837,7 +839,7 @@ export function GameView({
               onToggleSound?.(!nextMuted);
             }}
             className="w-9 h-9 flex items-center justify-center bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
-            title={muted ? 'Unmute audio' : 'Mute audio'}
+            title={muted ? t('game.unmuteAudio') : t('game.muteAudio')}
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -1056,14 +1058,14 @@ export function GameView({
                   onClick={opponentType === 'multiplayer' ? onWsRematch : onLocalRematch}
                   className="flex-1 min-h-[42px] py-2.5 px-4 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold cursor-pointer"
                 >
-                  Play Again
+                  {t('game.rematch')}
                 </button>
                 <button
                   type="button"
                   onClick={onExit}
                   className="min-h-[42px] py-2.5 px-4 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer"
                 >
-                  Lobby
+                  {t('game.exit')}
                 </button>
               </div>
             </div>
@@ -1153,7 +1155,7 @@ export function GameView({
                     className="flex-1 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-white/10 border border-white/10 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Handshake className="w-3.5 h-3.5" />
-                    Offer Draw
+                    {t('game.draw')}
                   </button>
                 )}
                 <button
@@ -1162,7 +1164,7 @@ export function GameView({
                   className="flex-1 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-3 text-xs font-medium bg-[#13171D] hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 rounded text-[#ECEAE4] flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Flag className="w-3.5 h-3.5" />
-                  Resign
+                  {t('game.resign')}
                 </button>
               </div>
             )}

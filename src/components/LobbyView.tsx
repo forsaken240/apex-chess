@@ -12,6 +12,7 @@ import {
 } from '../shared/types';
 import { CustomPieceAvatar } from './ChessPieces';
 import { CustomLoadoutEditor, type BotArmyPreset } from './CustomLoadoutEditor';
+import { useI18n } from '../lib/i18n';
 
 interface LobbyViewProps {
   selectedMode: ChessMode;
@@ -82,6 +83,7 @@ export function LobbyView({
   onOpenEditor,
   onOpenAccount,
 }: LobbyViewProps) {
+  const { t } = useI18n();
   const [joinCode, setJoinCode] = useState('');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
@@ -92,14 +94,12 @@ export function LobbyView({
       {/* Hero Split Banner */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         <div className="lg:col-span-6 flex flex-col justify-center space-y-4 sm:space-y-6 py-1 sm:py-2">
-          <p className="text-xs font-medium text-[#D4A04B]">
-            Standard · Chess960 · Variants · Custom AI Mode
-          </p>
+          <p className="text-xs font-medium text-[#D4A04B]">{t('lobby.eyebrow')}</p>
           <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-semibold tracking-tight leading-[1.08] text-[#ECEAE4] [text-wrap:balance]">
-            Classic chess, Stockfish 19, and limitless custom pieces
+            {t('lobby.headline')}
           </h1>
           <p className="text-sm sm:text-[15px] text-[#9AA3B2] leading-relaxed max-w-[54ch]">
-            Play every classic variant against Stockfish or live online opponents. Step into the Piece Forge to upload artwork, describe any ability—like a 9x9 nuke—and deploy it straight onto the board.
+            {t('lobby.subhead')}
           </p>
           <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-1">
             <button
@@ -108,7 +108,7 @@ export function LobbyView({
               className="flex-1 sm:flex-initial justify-center px-5 py-3 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Play className="w-4 h-4" />
-              Play vs Stockfish
+              {t('lobby.playStockfish')}
             </button>
             <button
               type="button"
@@ -116,14 +116,14 @@ export function LobbyView({
               className="flex-1 sm:flex-initial justify-center px-5 py-3 rounded-md bg-[#1B212A] hover:bg-[#252E3B] border border-white/12 text-[#ECEAE4] text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Wand2 className="w-4 h-4 text-[#D4A04B]" />
-              Piece Forge
+              {t('lobby.pieceForge')}
             </button>
             <button
               type="button"
               onClick={onOpenEditor}
               className="px-4 py-2.5 sm:py-3 text-sm font-medium text-[#CFD5DF] hover:text-[#D4A04B] transition-colors cursor-pointer whitespace-nowrap"
             >
-              FEN Builder →
+              {t('lobby.fenBuilder')}
             </button>
           </div>
         </div>
@@ -143,9 +143,9 @@ export function LobbyView({
           <div className="absolute inset-0 bg-gradient-to-t from-[#13171D]/85 via-[#13171D]/20 to-transparent" />
           <div className="absolute bottom-4 left-4 right-4 sm:bottom-5 sm:left-5 sm:right-5 flex items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-medium text-[#D4A04B]">10 game modes ready</p>
+              <p className="text-xs font-medium text-[#D4A04B]">{t('lobby.modesReady')}</p>
               <p className="text-xs sm:text-sm text-[#ECEAE4] mt-0.5">
-                Browser-side Stockfish 19 + real-time cloud rooms
+                {t('lobby.heroCaption')}
               </p>
             </div>
           </div>
@@ -156,7 +156,9 @@ export function LobbyView({
       <section id="modes" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-3 border-b border-white/10">
           <div>
-            <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">01. Choose game mode</h2>
+            <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
+              {t('lobby.chooseMode')}
+            </h2>
             <p className="text-xs text-[#9AA3B2] mt-0.5">{activeMode.description}</p>
           </div>
           <span className="text-xs text-[#9AA3B2]">
@@ -213,16 +215,14 @@ export function LobbyView({
         <div className="lg:col-span-6 bg-[#1B212A] border border-white/10 rounded-lg p-4 sm:p-6 space-y-5">
           <div className="pb-3 border-b border-white/10">
             <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
-              02. Play vs Stockfish
+              {t('lobby.vsStockfish')}
             </h2>
-            <p className="text-xs text-[#9AA3B2] mt-0.5">
-              Adjust engine strength from casual club play to grandmaster level.
-            </p>
+            <p className="text-xs text-[#9AA3B2] mt-0.5">{t('lobby.vsStockfishDesc')}</p>
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[#9AA3B2]">Strength</span>
+              <span className="text-[#9AA3B2]">{t('lobby.strength')}</span>
               <span className="font-mono font-semibold text-[#ECEAE4] tabular-nums">
                 Level {skillLevel} · ~{approxElo(skillLevel)} Elo
               </span>
@@ -262,9 +262,9 @@ export function LobbyView({
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'w', label: 'White' },
-                  { id: 'random', label: 'Random' },
-                  { id: 'b', label: 'Black' },
+                  { id: 'w', label: t('lobby.white') },
+                  { id: 'random', label: t('lobby.random') },
+                  { id: 'b', label: t('lobby.black') },
                 ] as const
               ).map((opt) => (
                 <button
@@ -296,7 +296,7 @@ export function LobbyView({
               onClick={onStartLocal}
               className="py-3 px-4 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-sm font-medium cursor-pointer whitespace-nowrap"
             >
-              Pass & Play
+              {t('lobby.passAndPlay')}
             </button>
           </div>
         </div>
@@ -306,7 +306,7 @@ export function LobbyView({
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
             <div>
               <h2 className="font-display text-2xl font-semibold text-[#ECEAE4]">
-                03. Online multiplayer
+                {t('lobby.multiplayer')}
               </h2>
               <p className="text-xs text-[#9AA3B2] mt-0.5">
                 Host a live {activeMode.name} room or join by code. Custom pieces sync automatically.
@@ -316,14 +316,14 @@ export function LobbyView({
               <span
                 className={`w-2 h-2 rounded-full ${wsConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}
               />
-              {wsConnected ? 'Live' : 'Sign in'}
+              {wsConnected ? t('lobby.live') : t('account.signIn')}
             </span>
           </div>
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
               <label htmlFor="player-name-input" className="text-[#9AA3B2]">
-                Your display name
+                {t('lobby.displayName')}
               </label>
               {isSignedIn && (modeElos?.[selectedMode] ?? userElo) !== undefined ? (
                 <button
@@ -349,7 +349,7 @@ export function LobbyView({
               value={playerName}
               maxLength={24}
               onChange={(e) => onChangePlayerName(e.target.value)}
-              placeholder="Enter nickname"
+              placeholder={t('lobby.enterNickname')}
               className="w-full px-3.5 py-2.5 sm:py-2 text-base sm:text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
             />
           </div>
@@ -374,7 +374,7 @@ export function LobbyView({
                 type="text"
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Room code"
+                placeholder={t('lobby.roomCode')}
                 maxLength={6}
                 className="flex-1 sm:flex-initial sm:w-28 min-w-0 px-3 py-2 text-base sm:text-xs font-mono uppercase bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
               />
@@ -382,7 +382,7 @@ export function LobbyView({
                 type="submit"
                 className="px-4 py-2 min-h-[40px] sm:min-h-0 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-xs font-semibold text-[#ECEAE4] cursor-pointer whitespace-nowrap shrink-0"
               >
-                Join
+                {t('lobby.join')}
               </button>
             </form>
           </div>
@@ -396,7 +396,7 @@ export function LobbyView({
               <div className="space-y-2 pt-2 border-t border-white/8">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#9AA3B2]">
-                    Open rooms ({visibleRooms.length})
+                    {t('lobby.openRooms')} ({visibleRooms.length})
                   </span>
                   <div className="flex items-center gap-2.5">
                     {isSignedIn && visibleRooms.length > 0 && onClearRooms && (
@@ -408,7 +408,7 @@ export function LobbyView({
                         title="Remove your waiting rooms and close your active rooms"
                       >
                         <Trash2 className="w-3 h-3" />
-                        {clearingRooms ? 'Clearing…' : 'Clear mine'}
+                        {clearingRooms ? t('lobby.clearing') : t('lobby.clearMine')}
                       </button>
                     )}
                     <button
@@ -417,7 +417,7 @@ export function LobbyView({
                       className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 min-h-[32px] px-1 cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
-                      Refresh
+                      {t('lobby.refresh')}
                     </button>
                   </div>
                 </div>

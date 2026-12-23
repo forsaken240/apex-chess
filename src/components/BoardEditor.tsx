@@ -23,6 +23,7 @@ import {
   toCustomFEN,
   toFEN,
 } from '../shared/chessEngine';
+import { useI18n } from '../lib/i18n';
 import type {
   BoardPiece,
   BoardTheme,
@@ -277,6 +278,7 @@ export function BoardEditor({
     window.setTimeout(() => setFenNotice(null), 2000);
   };
 
+  const { t } = useI18n();
   const customBoardThemes = useCustomBoardThemes();
   const palette = useBoardThemePalette(theme);
   const textureStyle = useMemo(() => getBoardTextureStyle(palette.texture), [palette.texture]);
@@ -300,13 +302,11 @@ export function BoardEditor({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">Board Editor & FEN Builder</p>
+          <p className="text-xs font-medium text-[#D4A04B]">{t('editor.eyebrow')}</p>
           <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4] [text-wrap:balance]">
-            Build any position with classic or custom pieces
+            {t('editor.title')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#9AA3B2]">
-            Tap or drag across the board to place pieces, pick the Eraser (or right-click) to clear squares, edit standard or Custom FEN strings, then jump straight into play.
-          </p>
+          <p className="text-xs sm:text-sm text-[#9AA3B2]">{t('editor.desc')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -316,14 +316,14 @@ export function BoardEditor({
             className="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-md bg-[#D4A04B] hover:bg-[#E0AF5D] text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" />
-            Play vs Stockfish
+            {t('lobby.playStockfish')}
           </button>
           <button
             type="button"
             onClick={() => onPlayPosition(currentCustomFen, 'local', 'w')}
             className="flex-1 sm:flex-initial justify-center px-4 py-2.5 rounded-md bg-[#252E3B] hover:bg-[#313D4E] text-[#ECEAE4] text-xs font-medium cursor-pointer whitespace-nowrap"
           >
-            Pass & Play
+            {t('lobby.passAndPlay')}
           </button>
           <button
             type="button"
@@ -331,7 +331,7 @@ export function BoardEditor({
             className="w-full sm:w-auto justify-center px-4 py-2.5 rounded-md bg-[#ECEAE4] hover:bg-white text-[#13171D] text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Users className="w-3.5 h-3.5" />
-            Host Online Room
+            {t('editor.hostRoom')}
           </button>
         </div>
       </div>
@@ -351,7 +351,7 @@ export function BoardEditor({
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-[#252E3B] text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Starting
+                {t('editor.starting')}
               </button>
               <button
                 type="button"
@@ -359,7 +359,7 @@ export function BoardEditor({
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-red-500/20 text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                Clear
+                {t('editor.clear')}
               </button>
               <button
                 type="button"
@@ -367,14 +367,14 @@ export function BoardEditor({
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-[#252E3B] text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer"
               >
                 <FlipVertical className="w-3.5 h-3.5" />
-                Flip
+                {t('editor.flip')}
               </button>
               <button
                 type="button"
                 onClick={handleMirrorColors}
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-[#252E3B] text-xs font-medium text-[#ECEAE4] cursor-pointer"
               >
-                Swap Sides
+                {t('editor.swapSides')}
               </button>
             </div>
             <select

@@ -474,6 +474,8 @@ export type ModeEloMap = Record<ChessMode, number>;
 
 export type CustomPieceFrame = 'circle' | 'shield' | 'square';
 
+export type AppLanguage = 'en' | 'es' | 'fr' | 'de' | 'pt' | 'ru' | 'ja' | 'zh';
+
 export interface UserPreferences {
   /** Built-in PieceSetStyle OR "custom:<setId>" for user-uploaded/Workshop piece sets */
   pieceSet: PieceSetStyle | string;
@@ -485,6 +487,7 @@ export interface UserPreferences {
   soundEnabled: boolean;
   premovesEnabled?: boolean;
   showMoveJudgments?: boolean;
+  language?: AppLanguage;
 }
 
 export interface PlayerInfo {
