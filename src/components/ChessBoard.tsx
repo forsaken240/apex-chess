@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   FILES,
   isInCheck,
@@ -8,7 +8,9 @@ import {
 } from '../shared/chessEngine';
 import type {
   BoardTheme,
+  BoardThemeTexture,
   CustomAbility,
+  CustomBoardThemeDef,
   GameState,
   LegalAction,
   MoveJudgmentKind,
@@ -19,6 +21,52 @@ import type {
 } from '../shared/types';
 import { MOVE_JUDGMENT_META } from '../shared/moveJudgments';
 import { PieceRenderer, StandardPieceSvg } from './ChessPieces';
+
+export interface ResolvedBoardPalette {
+  label: string;
+  light: string;
+  dark: string;
+  lightCoord: string;
+  darkCoord: string;
+  lastMoveColor: string;
+  borderColor: string;
+  texture: BoardThemeTexture;
+}
+
+export const BOARD_TEXTURE_LABELS: Record<BoardThemeTexture, string> = {
+  none: 'Smooth',
+  wood: 'Wood grain',
+  marble: 'Marble',
+  linen: 'Linen',
+  carbon: 'Carbon',
+};
+
+export function getBoardTextureStyle(texture: BoardThemeTexture | undefined): CSSProperties | undefined {
+  switch (texture) {
+    case 'wood':
+      return {
+        backgroundImage:
+          'repeating-linear-gradient(12deg, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 2px, transparent 2px, transparent 7px), repeating-linear-gradient(10deg, rgba(0,0,0,0.08) 0px, rgba(0,0,0,0.08) 1px, transparent 1px, transparent 11px)',
+      };
+    case 'marble':
+      return {
+        backgroundImage:
+          'linear-gradient(128deg, transparent 22%, rgba(255,255,255,0.14) 24%, transparent 28%, transparent 56%, rgba(0,0,0,0.1) 58%, transparent 61%), radial-gradient(circle at 22% 30%, rgba(255,255,255,0.11), transparent 48%)',
+      };
+    case 'linen':
+      return {
+        backgroundImage:
+          'repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, transparent 1px, transparent 4px), repeating-linear-gradient(90deg, rgba(0,0,0,0.06) 0px, rgba(0,0,0,0.06) 1px, transparent 1px, transparent 4px)',
+      };
+    case 'carbon':
+      return {
+        backgroundImage:
+          'repeating-linear-gradient(45deg, rgba(255,255,255,0.06) 0px, rgba(255,255,255,0.06) 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px)',
+      };
+    default:
+      return undefined;
+  }
+}
 
 export const BOARD_THEMES: Record<
   BoardTheme,
@@ -54,10 +102,64 @@ export const BOARD_THEMES: Record<
   },
 };
 
+export function resolveBoardPalette(
+  themeId: BoardTheme | string,
+  customBoardThemes: CustomBoardThemeDef[] = [],
+): ResolvedBoardPalette {
+  if (typeof themeId === 'string' && themeId.startsWith('custom:')) {
+    const id = themeId.slice(7);
+    const custom = customBoardThemes.find((t) => t.id === id);
+    if (custom) {
+      return {
+        label: custom.name,
+        light: custom.light,
+        dark: custom.dark,
+        lightCoord: custom.lightCoord,
+        darkCoord: custom.darkCoord,
+        lastMoveColor: custom.lastMoveColor || '#D4A04B',
+        borderColor: custom.borderColor || 'rgba(255,255,255,0.15)',
+        texture: custom.texture || 'none',
+      };
+    }
+  }
+  const builtIn = BOARD_THEMES[themeId as BoardTheme] ?? BOARD_THEMES.walnut;
+  return {
+    ...builtIn,
+    lastMoveColor: '#D4A04B',
+    borderColor: 'rgba(255,255,255,0.15)',
+    texture: 'none',
+  };
+}
+
+const BoardThemeContext = createContext<CustomBoardThemeDef[]>([]);
+
+export function BoardThemeProvider({
+  customBoardThemes,
+  children,
+}: {
+  customBoardThemes: CustomBoardThemeDef[];
+  children: ReactNode;
+}) {
+  return (
+    <BoardThemeContext.Provider value={customBoardThemes}>
+      {children}
+    </BoardThemeContext.Provider>
+  );
+}
+
+export function useCustomBoardThemes(): CustomBoardThemeDef[] {
+  return useContext(BoardThemeContext);
+}
+
+export function useBoardThemePalette(themeId: BoardTheme | string): ResolvedBoardPalette {
+  const customThemes = useContext(BoardThemeContext);
+  return useMemo(() => resolveBoardPalette(themeId, customThemes), [themeId, customThemes]);
+}
+
 interface ChessBoardProps {
   game: GameState;
   flipped: boolean;
-  theme: BoardTheme;
+  theme: BoardTheme | string;
   canInteract: boolean;
   selectedSquare: SquareCoord | null;
   legalMovesForSelected: LegalAction[];
@@ -110,7 +212,8 @@ export function ChessBoard({
   const [hoverSquare, setHoverSquare] = useState<SquareCoord | null>(null);
   const [dragFrom, setDragFrom] = useState<SquareCoord | null>(null);
 
-  const palette = BOARD_THEMES[theme];
+  const palette = useBoardThemePalette(theme);
+  const textureStyle = useMemo(() => getBoardTextureStyle(palette.texture), [palette.texture]);
   const displayRanks = flipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
   const displayFiles = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -179,7 +282,10 @@ export function ChessBoard({
     game.mode === 'koth' && (r === 3 || r === 4) && (f === 3 || f === 4);
 
   return (
-    <div className="relative w-full aspect-square select-none touch-none rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+    <div
+      className="relative w-full aspect-square select-none touch-none rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+      style={{ borderColor: palette.borderColor }}
+    >
       <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
         {displayRanks.map((rank, rIdx) =>
           displayFiles.map((file, fIdx) => {
@@ -218,6 +324,7 @@ export function ChessBoard({
                 title={tileTitle}
                 style={{
                   backgroundColor: isLight ? palette.light : palette.dark,
+                  ...textureStyle,
                 }}
                 className={`relative flex items-center justify-center transition-transform duration-100 ${
                   interactive ? 'cursor-pointer' : 'cursor-default'
@@ -288,7 +395,10 @@ export function ChessBoard({
 
                 {/* Last move highlight */}
                 {(isLastFrom || isLastTo) && !isPremoveFrom && !isPremoveTo && (
-                  <div className="absolute inset-0 bg-[#D4A04B]/32 pointer-events-none" />
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ backgroundColor: `${palette.lastMoveColor}59` }}
+                  />
                 )}
 
                 {/* Queued Premove highlight (Chess.com style rose/crimson) */}

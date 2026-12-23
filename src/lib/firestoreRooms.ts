@@ -369,13 +369,16 @@ export async function listOpenFirestoreRooms(): Promise<RoomSummary[]> {
     );
     const snap = await getDocs(q);
     const now = Date.now();
-    const maxWaitingAgeMs = 12 * 60 * 60 * 1000;
+    const maxWaitingAgeMs = 30 * 60 * 1000;
+    const maxInactiveActiveMs = 60 * 60 * 1000;
     const list: RoomSummary[] = [];
     for (const d of snap.docs) {
       const data = d.data() as RoomDocPayload;
       if (data.status !== 'waiting' && data.status !== 'active') continue;
       const createdAt = toMillis(data.createdAt);
-      if (data.status === 'waiting' && now - createdAt > maxWaitingAgeMs) continue;
+      const updatedAt = toMillis(data.updatedAt ?? data.createdAt);
+      if (data.status === 'waiting' && now - updatedAt > maxWaitingAgeMs) continue;
+      if (data.status === 'active' && now - updatedAt > maxInactiveActiveMs) continue;
       list.push({
         code: String(data.code || d.id),
         mode: (data.mode as ChessMode) || 'standard',
@@ -858,5 +861,66 @@ export async function leaveFirestoreWaitingRoom(code: string, uid: string): Prom
     } catch {
       // ignore if already started or deleted
     }
+  }
+}
+
+/**
+ * Deletes waiting rooms hosted by `uid` and closes active rooms where `uid` is a participant.
+ * Never touches rooms belonging exclusively to other players.
+ */
+export async function clearMyOpenFirestoreRooms(uid: string): Promise<{ deleted: number; closed: number }> {
+  const path = 'rooms';
+  let deleted = 0;
+  let closed = 0;
+  try {
+    const q = query(
+      collection(db, 'rooms'),
+      where('status', 'in', ['waiting', 'active']),
+      limit(25),
+    );
+    const snap = await getDocs(q);
+    for (const d of snap.docs) {
+      const data = d.data() as RoomDocPayload;
+      const code = String(data.code || d.id);
+      if (data.status === 'waiting' && data.whiteUid === uid) {
+        try {
+          await deleteDoc(doc(db, 'rooms', code, 'meta', 'pieces'));
+        } catch {
+          // ignore if meta doc doesn't exist
+        }
+        try {
+          await deleteDoc(doc(db, 'rooms', code));
+          clearRoomCache(code);
+          deleted++;
+        } catch {
+          // skip if room changed concurrently
+        }
+      } else if (
+        data.status === 'active' &&
+        (data.whiteUid === uid || data.blackUid === uid)
+      ) {
+        try {
+          const hydrated = hydrateSnapshot(code, data.snapshotJson);
+          hydrated.game = {
+            ...hydrated.game,
+            status: 'draw',
+            winner: 'draw',
+            endReason: 'Room closed.',
+            effects: [],
+          };
+          hydrated.drawOfferBy = null;
+          hydrated.lastTickAt = Date.now();
+          hydrated.seq = (hydrated.seq || 0) + 1;
+          await commitFirestoreSnapshot(code, hydrated);
+          clearRoomCache(code);
+          closed++;
+        } catch {
+          // skip if room changed concurrently
+        }
+      }
+    }
+    return { deleted, closed };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
   }
 }

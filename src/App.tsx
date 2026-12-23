@@ -13,6 +13,7 @@ import {
   type ActiveAbilityRequest,
   type BoardTheme,
   type ChessMode,
+  type CustomBoardThemeDef,
   type CustomPieceDef,
   type CustomPieceSetDef,
   type CustomSlotAssignment,
@@ -57,6 +58,7 @@ import {
   buildOptimisticDrop,
   buildOptimisticMove,
   buildOptimisticResign,
+  clearMyOpenFirestoreRooms,
   clearRoomCache,
   commitFirestoreSnapshot,
   createFirestoreRoom,
@@ -69,12 +71,16 @@ import {
   type FirestoreRoomSnapshot,
 } from './lib/firestoreRooms';
 import {
+  deleteUserCustomBoardTheme,
   deleteUserCustomPieceSet,
+  loadUserCustomBoardThemes,
   loadUserCustomPieceSets,
+  saveUserCustomBoardTheme,
   saveUserCustomPieceSet,
 } from './lib/workshopStore';
 import { AccountView } from './components/AccountView';
 import { BoardEditor } from './components/BoardEditor';
+import { BoardThemeProvider } from './components/ChessBoard';
 import { PieceAppearanceProvider } from './components/ChessPieces';
 import type { BotArmyPreset } from './components/CustomLoadoutEditor';
 import { GameView } from './components/GameView';
@@ -84,6 +90,7 @@ import { WorkshopView } from './components/WorkshopView';
 
 const STORAGE_PIECES_KEY = 'apex_chess_custom_pieces_v1';
 const STORAGE_CUSTOM_SETS_KEY = 'apex_chess_custom_sets_v1';
+const STORAGE_CUSTOM_THEMES_KEY = 'apex_chess_custom_themes_v1';
 const STORAGE_LOADOUT_KEY = 'apex_chess_loadout_v1';
 const STORAGE_NAME_KEY = 'apex_chess_player_name_v1';
 const STORAGE_THEME_KEY = 'apex_chess_theme_v1';
@@ -141,6 +148,21 @@ function loadSavedCustomPieceSets(): CustomPieceSetDef[] {
   }
 }
 
+function loadSavedCustomBoardThemes(): CustomBoardThemeDef[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_CUSTOM_THEMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (t): t is CustomBoardThemeDef =>
+        Boolean(t?.id && t?.name && typeof t.light === 'string' && typeof t.dark === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
 function loadSavedCustomPieces(): CustomPieceDef[] {
   try {
     const raw = localStorage.getItem(STORAGE_PIECES_KEY);
@@ -191,6 +213,9 @@ export default function App() {
 
   const [customPieces, setCustomPieces] = useState<CustomPieceDef[]>(loadSavedCustomPieces);
   const [customPieceSets, setCustomPieceSets] = useState<CustomPieceSetDef[]>(loadSavedCustomPieceSets);
+  const [customBoardThemes, setCustomBoardThemes] = useState<CustomBoardThemeDef[]>(
+    loadSavedCustomBoardThemes,
+  );
   const [sharePieceDraft, setSharePieceDraft] = useState<CustomPieceDef | null>(null);
   const [loadout, setLoadout] = useState<CustomSlotAssignment[]>(loadSavedLoadout);
   const [playerName, setPlayerName] = useState<string>(() => {
@@ -208,7 +233,7 @@ export default function App() {
   }, []);
 
   const setTheme = useCallback(
-    (nextTheme: BoardTheme) => {
+    (nextTheme: BoardTheme | string) => {
       updatePreferences({ boardTheme: nextTheme });
     },
     [updatePreferences],
@@ -313,6 +338,23 @@ export default function App() {
             setCustomPieceSets(mergedSets);
           } catch {
             // Non-fatal if customPieceSets rules aren't deployed yet
+          }
+
+          // Load cloud custom board themes and upload any local-only themes
+          try {
+            const cloudThemes = await loadUserCustomBoardThemes(fbUser.uid);
+            const cloudThemeIds = new Set(cloudThemes.map((t) => t.id));
+            const localThemes = loadSavedCustomBoardThemes();
+            const missingThemes = localThemes.filter((t) => !cloudThemeIds.has(t.id));
+            for (const lt of missingThemes) {
+              await saveUserCustomBoardTheme(fbUser.uid, lt);
+            }
+            const mergedThemes = [...missingThemes, ...cloudThemes].sort(
+              (a, b) => b.createdAt - a.createdAt,
+            );
+            setCustomBoardThemes(mergedThemes);
+          } catch {
+            // Non-fatal if customBoardThemes rules aren't deployed yet
           }
 
           // Load cloud saved FEN positions and migrate local-only positions
@@ -422,6 +464,14 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_CUSTOM_THEMES_KEY, JSON.stringify(customBoardThemes));
+    } catch {
+      // ignore storage quota
+    }
+  }, [customBoardThemes]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_LOADOUT_KEY, JSON.stringify(loadout));
     } catch {
       // ignore
@@ -460,12 +510,26 @@ export default function App() {
     };
   }, []);
 
+  const [clearingRooms, setClearingRooms] = useState(false);
+
   const refreshRooms = useCallback(() => {
     if (!user) return;
     void listOpenFirestoreRooms()
       .then((list) => setOpenRooms(list))
       .catch((err) => showError(parseFirestoreErrorMessage(err)));
   }, [user, showError]);
+
+  const handleClearRooms = useCallback(() => {
+    if (!user || clearingRooms) return;
+    setClearingRooms(true);
+    void clearMyOpenFirestoreRooms(user.uid)
+      .then(async () => {
+        const list = await listOpenFirestoreRooms();
+        setOpenRooms(list);
+      })
+      .catch((err) => showError(parseFirestoreErrorMessage(err)))
+      .finally(() => setClearingRooms(false));
+  }, [user, clearingRooms, showError]);
 
   const attachRoomSubscription = useCallback(
     (code: string, uid: string) => {
@@ -912,6 +976,38 @@ export default function App() {
     }
   };
 
+  const handleSaveCustomBoardTheme = (themeDef: CustomBoardThemeDef, equip = false) => {
+    setCustomBoardThemes((prev) => {
+      const idx = prev.findIndex((t) => t.id === themeDef.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = themeDef;
+        return copy;
+      }
+      return [themeDef, ...prev];
+    });
+    if (equip) {
+      updatePreferences({ boardTheme: `custom:${themeDef.id}` });
+    }
+    if (user) {
+      void saveUserCustomBoardTheme(user.uid, themeDef).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
+  const handleDeleteCustomBoardTheme = (themeId: string) => {
+    setCustomBoardThemes((prev) => prev.filter((t) => t.id !== themeId));
+    if (preferences.boardTheme === `custom:${themeId}`) {
+      updatePreferences({ boardTheme: 'walnut' });
+    }
+    if (user) {
+      void deleteUserCustomBoardTheme(user.uid, themeId).catch((err) =>
+        showError(parseFirestoreErrorMessage(err)),
+      );
+    }
+  };
+
   const handleSharePieceToWorkshop = (piece: CustomPieceDef) => {
     setSharePieceDraft(piece);
     setView('workshop');
@@ -1005,6 +1101,7 @@ export default function App() {
   ]);
 
   return (
+    <BoardThemeProvider customBoardThemes={customBoardThemes}>
     <PieceAppearanceProvider
       pieceSet={preferences.pieceSet}
       customFrame={preferences.customFrame}
@@ -1132,6 +1229,8 @@ export default function App() {
             openRooms={openRooms}
             wsConnected={Boolean(user)}
             onRefreshRooms={refreshRooms}
+            onClearRooms={handleClearRooms}
+            clearingRooms={clearingRooms}
             onStartVsStockfish={() => launchLocalMatch(selectedMode, 'stockfish')}
             onStartLocal={() => launchLocalMatch(selectedMode, 'local')}
             onCreateRoom={handleCreateRoom}
@@ -1160,6 +1259,7 @@ export default function App() {
             playerName={playerName}
             customPieces={customPieces}
             customPieceSets={customPieceSets}
+            customBoardThemes={customBoardThemes}
             boardTheme={theme}
             activePieceSet={preferences.pieceSet}
             initialSharePiece={sharePieceDraft}
@@ -1167,6 +1267,9 @@ export default function App() {
             onSaveCustomPieceSet={handleSaveCustomPieceSet}
             onDeleteCustomPieceSet={handleDeleteCustomPieceSet}
             onEquipPieceSet={(setId) => updatePreferences({ pieceSet: `custom:${setId}` })}
+            onSaveCustomBoardTheme={handleSaveCustomBoardTheme}
+            onDeleteCustomBoardTheme={handleDeleteCustomBoardTheme}
+            onEquipBoardTheme={(themeId) => updatePreferences({ boardTheme: `custom:${themeId}` })}
             onInstallWorkshopPiece={handleSavePiece}
             onOpenAccount={() => setView('account')}
             onError={showError}
@@ -1392,5 +1495,6 @@ export default function App() {
       )}
     </div>
     </PieceAppearanceProvider>
+    </BoardThemeProvider>
   );
 }

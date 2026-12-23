@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, RefreshCw, Users, Wand2 } from 'lucide-react';
+import { Play, RefreshCw, Trash2, Users, Wand2 } from 'lucide-react';
 import {
   CHESS_MODES,
   TIME_CONTROLS,
@@ -35,6 +35,8 @@ interface LobbyViewProps {
   openRooms: RoomSummary[];
   wsConnected: boolean;
   onRefreshRooms: () => void;
+  onClearRooms?: () => void;
+  clearingRooms?: boolean;
   onStartVsStockfish: () => void;
   onStartLocal: () => void;
   onCreateRoom: () => void;
@@ -70,6 +72,8 @@ export function LobbyView({
   openRooms,
   wsConnected,
   onRefreshRooms,
+  onClearRooms,
+  clearingRooms = false,
   onStartVsStockfish,
   onStartLocal,
   onCreateRoom,
@@ -390,18 +394,32 @@ export function LobbyView({
             );
             return (
               <div className="space-y-2 pt-2 border-t border-white/8">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#9AA3B2]">
                     Open rooms ({visibleRooms.length})
                   </span>
-                  <button
-                    type="button"
-                    onClick={onRefreshRooms}
-                    className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 min-h-[32px] px-1 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    Refresh
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    {isSignedIn && visibleRooms.length > 0 && onClearRooms && (
+                      <button
+                        type="button"
+                        disabled={clearingRooms}
+                        onClick={onClearRooms}
+                        className="text-xs text-[#9AA3B2] hover:text-red-300 disabled:opacity-50 flex items-center gap-1 min-h-[32px] px-1 cursor-pointer"
+                        title="Remove your waiting rooms and close your active rooms"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        {clearingRooms ? 'Clearing…' : 'Clear mine'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onRefreshRooms}
+                      className="text-xs text-[#9AA3B2] hover:text-[#ECEAE4] flex items-center gap-1 min-h-[32px] px-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Refresh
+                    </button>
+                  </div>
                 </div>
                 <div className="max-h-[200px] sm:max-h-[168px] overflow-y-auto divide-y divide-white/8">
                   {visibleRooms.length === 0 ? (

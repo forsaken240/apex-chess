@@ -384,6 +384,26 @@ export type OpponentType = 'stockfish' | 'multiplayer' | 'local';
 
 export type BoardTheme = 'walnut' | 'emerald' | 'slate' | 'maple';
 
+export type BoardThemeTexture = 'none' | 'wood' | 'marble' | 'linen' | 'carbon';
+
+export interface CustomBoardThemeDef {
+  id: string;
+  name: string;
+  description: string;
+  light: string;
+  dark: string;
+  lightCoord: string;
+  darkCoord: string;
+  lastMoveColor?: string;
+  borderColor?: string;
+  texture: BoardThemeTexture;
+  autoContrastCoords?: boolean;
+  authorName?: string;
+  authorId?: string;
+  createdAt: number;
+  isCustomTheme?: true;
+}
+
 export type PieceSetStyle = 'classic' | 'modern' | 'obsidian' | 'royal' | 'alpha';
 
 export type PieceImageSlot =
@@ -428,6 +448,16 @@ export interface WorkshopPieceSetItem {
   createdAt: number;
 }
 
+export interface WorkshopBoardThemeItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  boardTheme: CustomBoardThemeDef;
+  likes: number;
+  downloads: number;
+  createdAt: number;
+}
+
 export type ModeEloMap = Record<ChessMode, number>;
 
 export type CustomPieceFrame = 'circle' | 'shield' | 'square';
@@ -435,7 +465,8 @@ export type CustomPieceFrame = 'circle' | 'shield' | 'square';
 export interface UserPreferences {
   /** Built-in PieceSetStyle OR "custom:<setId>" for user-uploaded/Workshop piece sets */
   pieceSet: PieceSetStyle | string;
-  boardTheme: BoardTheme;
+  /** Built-in BoardTheme OR "custom:<themeId>" for user-created/Workshop board themes */
+  boardTheme: BoardTheme | string;
   customFrame: CustomPieceFrame;
   showCoordinates: boolean;
   showTileEffects: boolean;

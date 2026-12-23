@@ -18,6 +18,7 @@ import {
 import type { User } from 'firebase/auth';
 import type {
   BoardTheme,
+  CustomBoardThemeDef,
   CustomPieceDef,
   CustomPieceSetDef,
   CustomPieceSetImages,
@@ -40,27 +41,32 @@ import {
   publishWorkshopPieceSet,
   resizePieceSetImage,
 } from '../lib/workshopStore';
-import { BOARD_THEMES } from './ChessBoard';
+import { useBoardThemePalette } from './ChessBoard';
 import { CustomPieceAvatar, PIECE_SETS, StandardPieceSvg } from './ChessPieces';
+import { WorkshopBoardThemes } from './WorkshopBoardThemes';
 
 interface WorkshopViewProps {
   user: User | null;
   playerName: string;
   customPieces: CustomPieceDef[];
   customPieceSets: CustomPieceSetDef[];
-  boardTheme: BoardTheme;
+  customBoardThemes: CustomBoardThemeDef[];
+  boardTheme: BoardTheme | string;
   activePieceSet: PieceSetStyle | string;
   initialSharePiece?: CustomPieceDef | null;
   onClearInitialSharePiece?: () => void;
   onSaveCustomPieceSet: (setDef: CustomPieceSetDef, equip?: boolean) => void;
   onDeleteCustomPieceSet: (setId: string) => void;
   onEquipPieceSet: (setId: string) => void;
+  onSaveCustomBoardTheme: (themeDef: CustomBoardThemeDef, equip?: boolean) => void;
+  onDeleteCustomBoardTheme: (themeId: string) => void;
+  onEquipBoardTheme: (themeId: string) => void;
   onInstallWorkshopPiece: (piece: CustomPieceDef) => void;
   onOpenAccount: () => void;
   onError: (msg: string) => void;
 }
 
-type WorkshopTab = 'pieces' | 'sets' | 'studio';
+type WorkshopTab = 'pieces' | 'sets' | 'themes' | 'studio';
 type SortMode = 'newest' | 'downloads' | 'likes';
 
 const PIECE_TYPES: Array<{ type: StandardPieceType; label: string }> = [
@@ -103,6 +109,7 @@ export function WorkshopView({
   playerName,
   customPieces,
   customPieceSets,
+  customBoardThemes,
   boardTheme,
   activePieceSet,
   initialSharePiece,
@@ -110,6 +117,9 @@ export function WorkshopView({
   onSaveCustomPieceSet,
   onDeleteCustomPieceSet,
   onEquipPieceSet,
+  onSaveCustomBoardTheme,
+  onDeleteCustomBoardTheme,
+  onEquipBoardTheme,
   onInstallWorkshopPiece,
   onOpenAccount,
   onError,
@@ -227,7 +237,7 @@ export function WorkshopView({
     return list;
   }, [workshopSets, search, sortMode]);
 
-  const activeBoard = BOARD_THEMES[boardTheme];
+  const activeBoard = useBoardThemePalette(boardTheme);
 
   const draftSet: CustomPieceSetDef = useMemo(
     () => ({
@@ -464,12 +474,12 @@ export function WorkshopView({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-white/10">
         <div className="space-y-1.5 max-w-2xl">
-          <p className="text-xs font-medium text-[#D4A04B]">Community Workshop & Piece Set Studio</p>
+          <p className="text-xs font-medium text-[#D4A04B]">Community Workshop & Studio</p>
           <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-semibold tracking-tight text-[#ECEAE4]">
-            Share custom pieces & build your own piece sets
+            Share pieces, piece sets & board themes
           </h1>
           <p className="text-xs sm:text-sm text-[#9AA3B2]">
-            Install community-forged abilities, upload custom artwork for all 12 chess pieces, and publish your creations for other players.
+            Install community-forged abilities, upload custom artwork for all 12 chess pieces, and design textured board themes you can share with everyone.
           </p>
         </div>
 
@@ -484,34 +494,49 @@ export function WorkshopView({
             role="tab"
             aria-selected={tab === 'pieces'}
             onClick={() => setTab('pieces')}
-            className={`flex-1 sm:flex-initial px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'pieces' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
-            Custom Pieces
+            <span className="sm:hidden">Pieces</span>
+            <span className="hidden sm:inline">Custom Pieces</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'sets'}
             onClick={() => setTab('sets')}
-            className={`flex-1 sm:flex-initial px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'sets' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
-            Piece Sets
+            <span className="sm:hidden">Sets</span>
+            <span className="hidden sm:inline">Piece Sets</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'themes'}
+            onClick={() => setTab('themes')}
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              tab === 'themes' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
+            }`}
+          >
+            <span className="sm:hidden">Themes</span>
+            <span className="hidden sm:inline">Board Themes</span>
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'studio'}
             onClick={() => setTab('studio')}
-            className={`flex-1 sm:flex-initial px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               tab === 'studio' ? 'bg-[#D4A04B] text-[#13171D]' : 'text-[#9AA3B2] hover:text-[#ECEAE4]'
             }`}
           >
             <Palette className="w-3.5 h-3.5" />
-            Set Studio
+            <span className="sm:hidden">Studio</span>
+            <span className="hidden sm:inline">Set Studio</span>
           </button>
         </div>
       </div>
@@ -865,7 +890,23 @@ export function WorkshopView({
         </div>
       )}
 
-      {/* ---------------- TAB 3: PIECE SET STUDIO ---------------- */}
+      {/* ---------------- TAB 3: BOARD THEMES & STUDIO ---------------- */}
+      {tab === 'themes' && (
+        <WorkshopBoardThemes
+          user={user}
+          playerName={playerName}
+          customBoardThemes={customBoardThemes}
+          activeBoardTheme={boardTheme}
+          onSaveCustomBoardTheme={onSaveCustomBoardTheme}
+          onDeleteCustomBoardTheme={onDeleteCustomBoardTheme}
+          onEquipBoardTheme={onEquipBoardTheme}
+          onOpenAccount={onOpenAccount}
+          onError={onError}
+          onFlashStatus={flashStatus}
+        />
+      )}
+
+      {/* ---------------- TAB 4: PIECE SET STUDIO ---------------- */}
       {tab === 'studio' && (
         <div className="space-y-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

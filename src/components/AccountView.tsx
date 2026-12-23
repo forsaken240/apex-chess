@@ -16,6 +16,7 @@ import {
   CHESS_MODES,
   type BoardTheme,
   type ChessMode,
+  type CustomBoardThemeDef,
   type CustomPieceDef,
   type CustomPieceSetDef,
   type StandardPieceType,
@@ -23,7 +24,12 @@ import {
 } from '../shared/types';
 import { getModeElo } from '../lib/elo';
 import type { MatchHistoryRecord, UserProfile } from '../lib/cloudStore';
-import { BOARD_THEMES } from './ChessBoard';
+import {
+  BOARD_THEMES,
+  getBoardTextureStyle,
+  resolveBoardPalette,
+  useCustomBoardThemes,
+} from './ChessBoard';
 import {
   CUSTOM_FRAME_OPTIONS,
   CustomPieceAvatar,
@@ -125,6 +131,7 @@ export function AccountView({
   onRefreshLeaderboard,
   onOpenForge,
 }: AccountViewProps) {
+  const customBoardThemes = useCustomBoardThemes();
   const [activeTab, setActiveTab] = useState<'profile' | 'settings'>('profile');
   const [leaderboardMode, setLeaderboardMode] = useState<'overall' | ChessMode>('overall');
   const [nameDraft, setNameDraft] = useState(profile?.displayName ?? '');
@@ -239,7 +246,7 @@ export function AccountView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {PIECE_SETS.map((set) => {
                   const selected = preferences.pieceSet === set.id;
-                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  const activeBoard = resolveBoardPalette(preferences.boardTheme, customBoardThemes);
                   return (
                     <button
                       key={set.id}
@@ -285,7 +292,7 @@ export function AccountView({
                 {customPieceSets.map((set) => {
                   const prefKey = `custom:${set.id}`;
                   const selected = preferences.pieceSet === prefKey;
-                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  const activeBoard = resolveBoardPalette(preferences.boardTheme, customBoardThemes);
                   return (
                     <button
                       key={set.id}
@@ -362,6 +369,37 @@ export function AccountView({
                     </button>
                   );
                 })}
+                {customBoardThemes.map((ct: CustomBoardThemeDef) => {
+                  const themeKey = `custom:${ct.id}`;
+                  const selected = preferences.boardTheme === themeKey;
+                  const texStyle = getBoardTextureStyle(ct.texture);
+                  return (
+                    <button
+                      key={ct.id}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ boardTheme: themeKey })}
+                      className={`p-3 rounded-lg border text-left transition-colors cursor-pointer space-y-2.5 ${
+                        selected
+                          ? 'bg-[#222934] border-[#D4A04B]'
+                          : 'bg-[#1B212A] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div
+                        className="grid grid-cols-2 h-10 rounded overflow-hidden border"
+                        style={{ borderColor: ct.borderColor || 'rgba(0,0,0,0.3)' }}
+                      >
+                        <span style={{ backgroundColor: ct.light, ...texStyle }} />
+                        <span style={{ backgroundColor: ct.dark, ...texStyle }} />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#ECEAE4] truncate">
+                          {ct.name}
+                        </span>
+                        {selected && <Check className="w-3.5 h-3.5 text-[#D4A04B] shrink-0" />}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
@@ -376,7 +414,7 @@ export function AccountView({
               <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
                 {CUSTOM_FRAME_OPTIONS.map((opt) => {
                   const selected = preferences.customFrame === opt.id;
-                  const activeBoard = BOARD_THEMES[preferences.boardTheme];
+                  const activeBoard = resolveBoardPalette(preferences.boardTheme, customBoardThemes);
                   return (
                     <button
                       key={opt.id}
@@ -488,7 +526,8 @@ export function AccountView({
             </div>
 
             {(() => {
-              const t = BOARD_THEMES[preferences.boardTheme];
+              const t = resolveBoardPalette(preferences.boardTheme, customBoardThemes);
+              const previewTex = getBoardTextureStyle(t.texture);
               const files = ['c', 'd', 'e', 'f'];
               const ranks = [5, 4, 3, 2];
               const pieceAt = (r: number, f: string): { type: StandardPieceType; color: 'w' | 'b' } | 'custom' | null => {
@@ -511,7 +550,10 @@ export function AccountView({
 
               return (
                 <div className="bg-[#1B212A] border border-white/10 rounded-lg p-3.5 sm:p-4 space-y-3 max-w-[280px] mx-auto lg:max-w-none">
-                  <div className="grid grid-cols-4 aspect-square rounded-md overflow-hidden border border-black/40 shadow-lg">
+                  <div
+                    className="grid grid-cols-4 aspect-square rounded-md overflow-hidden border-2 shadow-lg"
+                    style={{ borderColor: t.borderColor }}
+                  >
                     {ranks.map((rank, rIdx) =>
                       files.map((file, fIdx) => {
                         const isLight = (rIdx + fIdx) % 2 === 0;
@@ -521,7 +563,7 @@ export function AccountView({
                           <div
                             key={`${file}${rank}`}
                             className="relative flex items-center justify-center p-1.5"
-                            style={{ backgroundColor: isLight ? t.light : t.dark }}
+                            style={{ backgroundColor: isLight ? t.light : t.dark, ...previewTex }}
                             title={tile ? `${tile.label}${tile.hazard ? ' (Hazard)' : ''} · ${tile.turns}t left` : undefined}
                           >
                             {tile && (

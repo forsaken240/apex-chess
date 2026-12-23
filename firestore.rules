@@ -356,6 +356,77 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
+    function isHexColor(val) {
+      return val is string && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidCustomBoardThemeFields(d) {
+      return isStr(d.name, 1, 50)
+        && isStr(d.description, 0, 300)
+        && isHexColor(d.light)
+        && isHexColor(d.dark)
+        && isHexColor(d.lightCoord)
+        && isHexColor(d.darkCoord)
+        && isHexColor(d.lastMoveColor)
+        && isHexColor(d.borderColor)
+        && d.texture in ['none', 'wood', 'marble', 'linen', 'carbon']
+        && d.autoContrastCoords is bool;
+    }
+
+    function isValidCustomBoardThemeCreate(userId, themeId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'ownerId', 'name', 'description', 'light', 'dark',
+          'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
+          'texture', 'autoContrastCoords', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'ownerId', 'name', 'description', 'light', 'dark',
+          'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
+          'texture', 'autoContrastCoords', 'createdAt', 'updatedAt'
+        ])
+        && d.id == themeId
+        && d.ownerId == userId
+        && isValidCustomBoardThemeFields(d)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCustomBoardThemeUpdate() {
+      let d = incoming();
+      let e = existing();
+      return d.diff(e).affectedKeys().hasOnly([
+          'name', 'description', 'light', 'dark', 'lightCoord', 'darkCoord',
+          'lastMoveColor', 'borderColor', 'texture', 'autoContrastCoords', 'updatedAt'
+        ])
+        && d.id == e.id
+        && d.ownerId == e.ownerId
+        && d.createdAt == e.createdAt
+        && isValidCustomBoardThemeFields(d)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidWorkshopBoardThemeCreate(themeId) {
+      let d = incoming();
+      return d.keys().hasAll([
+          'id', 'authorId', 'authorName', 'name', 'description', 'light', 'dark',
+          'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
+          'texture', 'autoContrastCoords', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'name', 'description', 'light', 'dark',
+          'lightCoord', 'darkCoord', 'lastMoveColor', 'borderColor',
+          'texture', 'autoContrastCoords', 'likes', 'downloads', 'createdAt'
+        ])
+        && d.id == themeId
+        && d.authorId == request.auth.uid
+        && isStr(d.authorName, 1, 40)
+        && isValidCustomBoardThemeFields(d)
+        && d.likes == 0
+        && d.downloads == 0
+        && d.createdAt == request.time;
+    }
+
     // Public player profile & Elo leaderboard (strictly NO email/PII)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
@@ -403,6 +474,20 @@ service cloud.firestore {
         allow update: if isVerified() && isOwner(userId) && isValidId(setId)
           && isValidCustomPieceSetUpdate();
         allow delete: if isVerified() && isOwner(userId) && isValidId(setId);
+      }
+
+      // Owner-scoped custom board themes (colors & textures)
+      match /customBoardThemes/{themeId} {
+        allow get: if isOwner(userId) && isValidId(themeId);
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid
+          && request.query.limit != null
+          && request.query.limit <= 50;
+        allow create: if isVerified() && isOwner(userId) && isValidId(themeId)
+          && isValidCustomBoardThemeCreate(userId, themeId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(themeId)
+          && isValidCustomBoardThemeUpdate();
+        allow delete: if isVerified() && isOwner(userId) && isValidId(themeId);
       }
 
       // Owner-scoped saved FEN positions
@@ -484,6 +569,20 @@ service cloud.firestore {
       allow update: if isVerified() && isValidId(setId)
         && isValidWorkshopStatBump();
       allow delete: if isVerified() && isValidId(setId)
+        && existing().authorId == request.auth.uid;
+    }
+
+    // Community Workshop: shared custom board themes
+    match /workshopBoardThemes/{themeId} {
+      allow get: if isSignedIn() && isValidId(themeId);
+      allow list: if isSignedIn()
+        && request.query.limit != null
+        && request.query.limit <= 50;
+      allow create: if isVerified() && isValidId(themeId)
+        && isValidWorkshopBoardThemeCreate(themeId);
+      allow update: if isVerified() && isValidId(themeId)
+        && isValidWorkshopStatBump();
+      allow delete: if isVerified() && isValidId(themeId)
         && existing().authorId == request.auth.uid;
     }
 

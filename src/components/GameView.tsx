@@ -45,7 +45,7 @@ import type {
 import { CHESS_MODES } from '../shared/types';
 import { StockfishClient } from '../game/stockfishClient';
 import { soundEngine } from '../game/soundEngine';
-import { BOARD_THEMES, ChessBoard } from './ChessBoard';
+import { BOARD_THEMES, ChessBoard, useCustomBoardThemes } from './ChessBoard';
 import { StandardPieceSvg } from './ChessPieces';
 import { CustomPieceInspector } from './CustomPieceInspector';
 
@@ -63,14 +63,14 @@ interface GameViewProps {
   roomCode?: string;
   drawOfferBy?: PieceColor | null;
   chat?: ChatMessage[];
-  theme: BoardTheme;
+  theme: BoardTheme | string;
   showCoordinates?: boolean;
   showTileEffects?: boolean;
   showMoveJudgments?: boolean;
   premovesEnabled?: boolean;
   soundEnabled?: boolean;
   onToggleSound?: (enabled: boolean) => void;
-  onChangeTheme: (t: BoardTheme) => void;
+  onChangeTheme: (t: BoardTheme | string) => void;
   onLocalStateUpdate: (next: GameState, mover: PieceColor) => void;
   onWsMove: (from: SquareCoord, to: SquareCoord, promotion?: StandardPieceType) => void;
   onWsDrop: (pieceType: StandardPieceType, to: SquareCoord) => void;
@@ -126,6 +126,7 @@ export function GameView({
   onLocalRematch,
   onExit,
 }: GameViewProps) {
+  const customBoardThemes = useCustomBoardThemes();
   const [flipped, setFlipped] = useState(playerRole === 'b');
   const [localMuted, setLocalMuted] = useState(soundEngine.muted);
   const muted = soundEnabled !== undefined ? !soundEnabled : localMuted;
@@ -801,14 +802,23 @@ export function GameView({
           <select
             aria-label="Board theme"
             value={theme}
-            onChange={(e) => onChangeTheme(e.target.value as BoardTheme)}
-            className="px-2 min-h-[36px] text-sm sm:text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer"
+            onChange={(e) => onChangeTheme(e.target.value)}
+            className="px-2 min-h-[36px] text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded-md text-[#ECEAE4] cursor-pointer max-w-[140px] sm:max-w-[180px]"
           >
             {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
               <option key={t} value={t}>
                 {BOARD_THEMES[t].label}
               </option>
             ))}
+            {customBoardThemes.length > 0 && (
+              <optgroup label="Custom Themes">
+                {customBoardThemes.map((ct) => (
+                  <option key={ct.id} value={`custom:${ct.id}`}>
+                    {ct.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
           <button
             type="button"

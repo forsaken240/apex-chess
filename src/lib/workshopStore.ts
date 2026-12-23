@@ -14,11 +14,14 @@ import {
   where,
 } from 'firebase/firestore';
 import type {
+  BoardThemeTexture,
+  CustomBoardThemeDef,
   CustomPieceDef,
   CustomPieceSetDef,
   CustomPieceSetImages,
   PieceImageSlot,
   PieceSetStyle,
+  WorkshopBoardThemeItem,
   WorkshopPieceItem,
   WorkshopPieceSetItem,
 } from '../shared/types';
@@ -465,3 +468,362 @@ export async function incrementWorkshopSetStat(
     // Non-fatal counter bump
   }
 }
+
+// ---------------------------------------------------------------------------
+// Custom Board Theme helpers & presets
+// ---------------------------------------------------------------------------
+
+export const VALID_BOARD_TEXTURES: BoardThemeTexture[] = [
+  'none',
+  'wood',
+  'marble',
+  'linen',
+  'carbon',
+];
+
+const VALID_TEXTURE_SET = new Set<BoardThemeTexture>(VALID_BOARD_TEXTURES);
+const HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function sanitizeHexColor(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (HEX6_RE.test(trimmed)) return trimmed.toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const r = trimmed[1];
+    const g = trimmed[2];
+    const b = trimmed[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  return fallback;
+}
+
+export function sanitizeBoardTexture(raw: unknown): BoardThemeTexture {
+  return VALID_TEXTURE_SET.has(raw as BoardThemeTexture)
+    ? (raw as BoardThemeTexture)
+    : 'none';
+}
+
+/**
+ * Picks the higher-contrast coordinate color between the opposite square color
+ * and a pure light/dark fallback so board labels always stay readable.
+ */
+export function computeContrastCoordColor(squareHex: string, oppositeHex: string): string {
+  const lum = (hex: string): number => {
+    const safe = sanitizeHexColor(hex, '#808080');
+    const r = parseInt(safe.slice(1, 3), 16) / 255;
+    const g = parseInt(safe.slice(3, 5), 16) / 255;
+    const b = parseInt(safe.slice(5, 7), 16) / 255;
+    const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  };
+  const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const sqL = lum(squareHex);
+  const oppSafe = sanitizeHexColor(oppositeHex, '#808080');
+  if (ratio(sqL, lum(oppSafe)) >= 3.0) return oppSafe;
+  return ratio(sqL, 1) >= ratio(sqL, 0.02) ? '#F6F1E5' : '#181C22';
+}
+
+export const BOARD_THEME_PRESETS: Array<Omit<CustomBoardThemeDef, 'id' | 'createdAt' | 'isCustomTheme'>> = [
+  {
+    name: 'Midnight Blue',
+    description: 'Cool tournament indigo with brushed carbon grain.',
+    light: '#C9D6E8',
+    dark: '#314A6B',
+    lightCoord: '#314A6B',
+    darkCoord: '#C9D6E8',
+    lastMoveColor: '#5BA4F5',
+    borderColor: '#1E2B3D',
+    texture: 'carbon',
+    autoContrastCoords: true,
+  },
+  {
+    name: 'Sakura',
+    description: 'Soft blossom cream and dusty rose linen.',
+    light: '#F7E7EC',
+    dark: '#9E6275',
+    lightCoord: '#9E6275',
+    darkCoord: '#F7E7EC',
+    lastMoveColor: '#E57AA1',
+    borderColor: '#4A2B36',
+    texture: 'linen',
+    autoContrastCoords: true,
+  },
+  {
+    name: 'Obsidian Gold',
+    description: 'Warm charcoal marble inlaid with antique brass.',
+    light: '#494E59',
+    dark: '#22262E',
+    lightCoord: '#ECEAE4',
+    darkCoord: '#D4A04B',
+    lastMoveColor: '#D4A04B',
+    borderColor: '#D4A04B',
+    texture: 'marble',
+    autoContrastCoords: false,
+  },
+  {
+    name: 'Forest Moss',
+    description: 'Botanical sage and deep pine wood grain.',
+    light: '#E0E6D5',
+    dark: '#3D5C47',
+    lightCoord: '#3D5C47',
+    darkCoord: '#E0E6D5',
+    lastMoveColor: '#A9C86B',
+    borderColor: '#233529',
+    texture: 'wood',
+    autoContrastCoords: true,
+  },
+  {
+    name: 'Ocean Glass',
+    description: 'Crisp seafoam and teal slate with subtle marble veining.',
+    light: '#D7ECEC',
+    dark: '#2F6F7E',
+    lightCoord: '#2F6F7E',
+    darkCoord: '#D7ECEC',
+    lastMoveColor: '#3EC1D3',
+    borderColor: '#1C3F47',
+    texture: 'marble',
+    autoContrastCoords: true,
+  },
+  {
+    name: 'Parchment',
+    description: 'Aged manuscript paper and sepia walnut ink.',
+    light: '#F0E4CC',
+    dark: '#7C6245',
+    lightCoord: '#7C6245',
+    darkCoord: '#F0E4CC',
+    lastMoveColor: '#C89B54',
+    borderColor: '#423222',
+    texture: 'linen',
+    autoContrastCoords: true,
+  },
+];
+
+function parseCustomBoardThemeDoc(id: string, d: Record<string, unknown>, ownerFallback?: string): CustomBoardThemeDef {
+  const light = sanitizeHexColor(d.light, '#E9DEC8');
+  const dark = sanitizeHexColor(d.dark, '#7A5438');
+  const autoContrastCoords = d.autoContrastCoords !== false;
+  return {
+    id,
+    name: String(d.name || 'Custom Theme').slice(0, 50),
+    description: String(d.description || '').slice(0, 300),
+    light,
+    dark,
+    lightCoord: sanitizeHexColor(d.lightCoord, computeContrastCoordColor(light, dark)),
+    darkCoord: sanitizeHexColor(d.darkCoord, computeContrastCoordColor(dark, light)),
+    lastMoveColor: sanitizeHexColor(d.lastMoveColor, '#D4A04B'),
+    borderColor: sanitizeHexColor(d.borderColor, '#2A303B'),
+    texture: sanitizeBoardTexture(d.texture),
+    autoContrastCoords,
+    authorName: typeof d.authorName === 'string' ? d.authorName : undefined,
+    authorId: typeof d.authorId === 'string' ? d.authorId : ownerFallback,
+    createdAt: toMillis(d.createdAt),
+    isCustomTheme: true,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Owner-scoped Custom Board Themes (`users/{uid}/customBoardThemes/{themeId}`)
+// ---------------------------------------------------------------------------
+
+export async function loadUserCustomBoardThemes(uid: string): Promise<CustomBoardThemeDef[]> {
+  const path = `users/${uid}/customBoardThemes`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'customBoardThemes'),
+      where('ownerId', '==', uid),
+      limit(50),
+    );
+    const snap = await getDocs(q);
+    const list = snap.docs.map((docSnap) =>
+      parseCustomBoardThemeDoc(String(docSnap.data().id || docSnap.id), docSnap.data(), uid),
+    );
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function saveUserCustomBoardTheme(
+  uid: string,
+  themeDef: CustomBoardThemeDef,
+): Promise<void> {
+  const safeId = sanitizeId(themeDef.id);
+  const path = `users/${uid}/customBoardThemes/${safeId}`;
+  const light = sanitizeHexColor(themeDef.light, '#E9DEC8');
+  const dark = sanitizeHexColor(themeDef.dark, '#7A5438');
+  const autoContrastCoords = themeDef.autoContrastCoords !== false;
+  const lightCoord = autoContrastCoords
+    ? computeContrastCoordColor(light, dark)
+    : sanitizeHexColor(themeDef.lightCoord, computeContrastCoordColor(light, dark));
+  const darkCoord = autoContrastCoords
+    ? computeContrastCoordColor(dark, light)
+    : sanitizeHexColor(themeDef.darkCoord, computeContrastCoordColor(dark, light));
+  const docRef = doc(db, 'users', uid, 'customBoardThemes', safeId);
+  const baseFields = {
+    name: (themeDef.name.trim() || 'Custom Theme').slice(0, 50),
+    description: (themeDef.description || '').slice(0, 300),
+    light,
+    dark,
+    lightCoord,
+    darkCoord,
+    lastMoveColor: sanitizeHexColor(themeDef.lastMoveColor, '#D4A04B'),
+    borderColor: sanitizeHexColor(themeDef.borderColor, '#2A303B'),
+    texture: sanitizeBoardTexture(themeDef.texture),
+    autoContrastCoords,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existing = await getDoc(docRef);
+    if (existing.exists()) {
+      await updateDoc(docRef, baseFields);
+    } else {
+      await setDoc(docRef, {
+        ...baseFields,
+        id: safeId,
+        ownerId: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserCustomBoardTheme(uid: string, themeId: string): Promise<void> {
+  const safeId = sanitizeId(themeId);
+  const path = `users/${uid}/customBoardThemes/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'customBoardThemes', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Community Workshop: Custom Board Themes (`workshopBoardThemes/{themeId}`)
+// ---------------------------------------------------------------------------
+
+export async function listWorkshopBoardThemes(): Promise<WorkshopBoardThemeItem[]> {
+  const path = 'workshopBoardThemes';
+  try {
+    const q = query(collection(db, 'workshopBoardThemes'), limit(40));
+    const snap = await getDocs(q);
+    const items: WorkshopBoardThemeItem[] = snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      const id = String(d.id || docSnap.id);
+      const themeDef = parseCustomBoardThemeDoc(id, d, String(d.authorId || ''));
+      themeDef.authorName = String(d.authorName || 'Player');
+      return {
+        id,
+        authorId: String(d.authorId || ''),
+        authorName: String(d.authorName || 'Player'),
+        boardTheme: themeDef,
+        likes: Math.max(0, Number(d.likes ?? 0)),
+        downloads: Math.max(0, Number(d.downloads ?? 0)),
+        createdAt: toMillis(d.createdAt),
+      };
+    });
+    return items.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function publishWorkshopBoardTheme(opts: {
+  uid: string;
+  authorName: string;
+  boardTheme: CustomBoardThemeDef;
+}): Promise<WorkshopBoardThemeItem> {
+  const safeId = sanitizeId(`wt-${opts.uid.slice(0, 8)}-${opts.boardTheme.id}`);
+  const path = `workshopBoardThemes/${safeId}`;
+  const cleanName = (opts.boardTheme.name.trim() || 'Custom Board Theme').slice(0, 50);
+  const cleanAuthor = (opts.authorName.trim() || 'Player').slice(0, 40);
+  const light = sanitizeHexColor(opts.boardTheme.light, '#E9DEC8');
+  const dark = sanitizeHexColor(opts.boardTheme.dark, '#7A5438');
+  const autoContrastCoords = opts.boardTheme.autoContrastCoords !== false;
+  const lightCoord = autoContrastCoords
+    ? computeContrastCoordColor(light, dark)
+    : sanitizeHexColor(opts.boardTheme.lightCoord, computeContrastCoordColor(light, dark));
+  const darkCoord = autoContrastCoords
+    ? computeContrastCoordColor(dark, light)
+    : sanitizeHexColor(opts.boardTheme.darkCoord, computeContrastCoordColor(dark, light));
+  const lastMoveColor = sanitizeHexColor(opts.boardTheme.lastMoveColor, '#D4A04B');
+  const borderColor = sanitizeHexColor(opts.boardTheme.borderColor, '#2A303B');
+  const texture = sanitizeBoardTexture(opts.boardTheme.texture);
+  const description = (opts.boardTheme.description || '').slice(0, 300);
+
+  const payload = {
+    id: safeId,
+    authorId: opts.uid,
+    authorName: cleanAuthor,
+    name: cleanName,
+    description,
+    light,
+    dark,
+    lightCoord,
+    darkCoord,
+    lastMoveColor,
+    borderColor,
+    texture,
+    autoContrastCoords,
+    likes: 0,
+    downloads: 0,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'workshopBoardThemes', safeId), payload);
+    return {
+      id: safeId,
+      authorId: opts.uid,
+      authorName: cleanAuthor,
+      boardTheme: {
+        id: safeId,
+        name: cleanName,
+        description,
+        light,
+        dark,
+        lightCoord,
+        darkCoord,
+        lastMoveColor,
+        borderColor,
+        texture,
+        autoContrastCoords,
+        authorId: opts.uid,
+        authorName: cleanAuthor,
+        createdAt: Date.now(),
+        isCustomTheme: true,
+      },
+      likes: 0,
+      downloads: 0,
+      createdAt: Date.now(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteWorkshopBoardTheme(themeId: string): Promise<void> {
+  const safeId = sanitizeId(themeId);
+  const path = `workshopBoardThemes/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'workshopBoardThemes', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function incrementWorkshopBoardThemeStat(
+  themeId: string,
+  field: 'likes' | 'downloads',
+): Promise<void> {
+  const safeId = sanitizeId(themeId);
+  try {
+    await updateDoc(doc(db, 'workshopBoardThemes', safeId), {
+      [field]: increment(1),
+    });
+  } catch {
+    // Non-fatal counter bump
+  }
+}
+

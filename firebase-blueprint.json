@@ -171,6 +171,52 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "authorId", "authorName", "name", "description", "images", "fallbackStyle", "autoMirrorColors", "likes", "downloads", "createdAt"]
+    },
+    "CustomBoardThemeRecord": {
+      "title": "CustomBoardThemeRecord",
+      "description": "Owner-scoped custom chess board theme created in the Workshop Theme Studio.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 300 },
+        "light": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "dark": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "lightCoord": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "darkCoord": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "lastMoveColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "borderColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "texture": { "type": "string", "enum": ["none", "wood", "marble", "linen", "carbon"] },
+        "autoContrastCoords": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "description", "light", "dark", "lightCoord", "darkCoord", "lastMoveColor", "borderColor", "texture", "autoContrastCoords", "createdAt", "updatedAt"]
+    },
+    "WorkshopBoardThemeRecord": {
+      "title": "WorkshopBoardThemeRecord",
+      "description": "Community-shared custom chess board theme in the Workshop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 300 },
+        "light": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "dark": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "lightCoord": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "darkCoord": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "lastMoveColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "borderColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "texture": { "type": "string", "enum": ["none", "wood", "marble", "linen", "carbon"] },
+        "autoContrastCoords": { "type": "boolean" },
+        "likes": { "type": "number" },
+        "downloads": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "name", "description", "light", "dark", "lightCoord", "darkCoord", "lastMoveColor", "borderColor", "texture", "autoContrastCoords", "likes", "downloads", "createdAt"]
     }
   },
   "firestore": {
@@ -198,6 +244,10 @@
       "schema": { "$ref": "CustomPieceSetRecord" },
       "description": "Owner-scoped custom piece set definitions with uploaded images."
     },
+    "/users/{userId}/customBoardThemes/{themeId}": {
+      "schema": { "$ref": "CustomBoardThemeRecord" },
+      "description": "Owner-scoped custom board theme definitions with colors and textures."
+    },
     "/rooms/{roomCode}": {
       "schema": { "$ref": "MultiplayerRoom" },
       "description": "Live multiplayer chess rooms synchronized over Firestore snapshots."
@@ -213,6 +263,10 @@
     "/workshopPieceSets/{setId}": {
       "schema": { "$ref": "WorkshopPieceSetRecord" },
       "description": "Publicly browseable community-shared custom piece sets."
+    },
+    "/workshopBoardThemes/{themeId}": {
+      "schema": { "$ref": "WorkshopBoardThemeRecord" },
+      "description": "Publicly browseable community-shared custom board themes."
     }
   }
 }

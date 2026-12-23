@@ -32,7 +32,12 @@ import type {
   SquareCoord,
   StandardPieceType,
 } from '../shared/types';
-import { BOARD_THEMES } from './ChessBoard';
+import {
+  BOARD_THEMES,
+  getBoardTextureStyle,
+  useBoardThemePalette,
+  useCustomBoardThemes,
+} from './ChessBoard';
 import { CustomPieceAvatar, PieceRenderer, StandardPieceSvg } from './ChessPieces';
 
 const STORAGE_POSITIONS_KEY = 'apex_chess_saved_positions_v1';
@@ -68,12 +73,12 @@ const PRESET_POSITIONS: Array<{ label: string; fen: string }> = [
 
 interface BoardEditorProps {
   customPieces: CustomPieceDef[];
-  theme: BoardTheme;
+  theme: BoardTheme | string;
   isSignedIn?: boolean;
   cloudPositions?: SavedPosition[];
   onSaveCloudPosition?: (pos: SavedPosition) => void;
   onDeleteCloudPosition?: (id: string) => void;
-  onChangeTheme: (t: BoardTheme) => void;
+  onChangeTheme: (t: BoardTheme | string) => void;
   onPlayPosition: (fen: string, opp: 'stockfish' | 'local', playerColor: PieceColor) => void;
   onHostPosition: (fen: string) => void;
   onOpenForge: () => void;
@@ -270,7 +275,9 @@ export function BoardEditor({
     window.setTimeout(() => setFenNotice(null), 2000);
   };
 
-  const palette = BOARD_THEMES[theme];
+  const customBoardThemes = useCustomBoardThemes();
+  const palette = useBoardThemePalette(theme);
+  const textureStyle = useMemo(() => getBoardTextureStyle(palette.texture), [palette.texture]);
   const displayRanks = flipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
   const displayFiles = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -371,20 +378,30 @@ export function BoardEditor({
             <select
               aria-label="Board theme"
               value={theme}
-              onChange={(e) => onChangeTheme(e.target.value as BoardTheme)}
-              className="px-2.5 py-1.5 text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] cursor-pointer"
+              onChange={(e) => onChangeTheme(e.target.value)}
+              className="px-2.5 min-h-[36px] text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] cursor-pointer max-w-[160px]"
             >
               {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
                 <option key={t} value={t}>
                   {BOARD_THEMES[t].label}
                 </option>
               ))}
+              {customBoardThemes.length > 0 && (
+                <optgroup label="Custom Themes">
+                  {customBoardThemes.map((ct) => (
+                    <option key={ct.id} value={`custom:${ct.id}`}>
+                      {ct.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
           {/* Interactive Editor Grid (supports mouse drag & touch drag painting) */}
           <div
-            className="w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
+            className="w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
+            style={{ borderColor: palette.borderColor }}
             onTouchMove={(e) => {
               const touch = e.touches[0];
               if (!touch) return;
@@ -411,7 +428,7 @@ export function BoardEditor({
                     <div
                       key={`${rank}-${file}`}
                       data-editor-sq={`${rank},${file}`}
-                      style={{ backgroundColor: isLight ? palette.light : palette.dark }}
+                      style={{ backgroundColor: isLight ? palette.light : palette.dark, ...textureStyle }}
                       className="relative flex items-center justify-center cursor-crosshair hover:brightness-110 transition-[filter]"
                       onMouseDown={(e) => {
                         if (e.button === 2) {
