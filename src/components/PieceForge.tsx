@@ -14,6 +14,11 @@ import type { CustomAbility, CustomPieceDef } from '../shared/types';
 import { STARTER_CUSTOM_PIECES } from '../shared/starterPieces';
 import { CustomPieceAvatar } from './ChessPieces';
 import { useI18n } from '../lib/i18n';
+import {
+  IMAGE_FILE_ACCEPT,
+  isLikelyImageFile,
+  resizeSquarePieceArt,
+} from '../lib/imageUpload';
 
 interface PieceForgeProps {
   pieces: CustomPieceDef[];
@@ -26,43 +31,11 @@ interface PieceForgeProps {
 }
 
 const EXAMPLE_PROMPTS = [
+  'Ghost Assassin: Moves like a knight + bishop. Activate to become invisible for 5 turns so your opponent cannot see it on the board, and strikes silently from stealth.',
   'Nuke: Kills every piece in a 9x9 square including kings when activated or captured, leaving glowing red Fallout squares for 4 turns. Can jump and teleport to any empty square.',
   'Plague Alchemist: Moves like a bishop + knight. Paints a 3x3 cross of toxic lime-green Acid tiles that destroy enemy pieces stepping on them for 5 turns, and throws a global strike.',
   'Frost Monarch: Freezes a 5x5 zone for 2 turns turning the squares icy sky blue, shields adjacent allies on golden blessed squares, and leaves a permanent frost trail when moving.',
-  'Void Painter: Teleports anywhere, paints a checkerboard of purple Void tiles across a 5x5 area forever, converts adjacent enemies, and gets an extra turn on capture.',
 ];
-
-async function resizeImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => {
-        const size = 200;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result));
-          return;
-        }
-        // Center-crop square
-        const minSide = Math.min(img.width, img.height);
-        const sx = (img.width - minSide) / 2;
-        const sy = (img.height - minSide) / 2;
-        ctx.fillStyle = '#141920';
-        ctx.fillRect(0, 0, size, size);
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 async function parseJsonResponse(res: Response): Promise<Record<string, unknown>> {
   const text = await res.text();
@@ -102,7 +75,6 @@ export function PieceForge({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const resetDraft = () => {
@@ -130,16 +102,16 @@ export function PieceForge({
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please upload a PNG, JPG, WebP, or GIF image.');
+    if (!isLikelyImageFile(file)) {
+      setErrorMsg('Please upload a PNG, JPG, WebP, HEIC, or GIF image.');
       return;
     }
     try {
-      const dataUrl = await resizeImageToDataUrl(file);
+      const dataUrl = await resizeSquarePieceArt(file, 200);
       setImageUrl(dataUrl);
       setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed. Try a JPG or PNG photo.');
     }
   };
 
@@ -371,7 +343,7 @@ export function PieceForge({
             <label className="block text-sm font-semibold text-[#ECEAE4]">
               02. Upload piece artwork
             </label>
-            <div
+            <label
               onDragOver={(e) => {
                 e.preventDefault();
                 setIsDraggingFile(true);
@@ -382,8 +354,7 @@ export function PieceForge({
                 setIsDraggingFile(false);
                 void handleFile(e.dataTransfer.files?.[0]);
               }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex items-center gap-4 p-4 rounded-md border border-dashed cursor-pointer transition-colors ${
+              className={`relative flex items-center gap-4 p-4 rounded-md border border-dashed cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-[#D4A04B] focus-within:border-[#D4A04B] ${
                 isDraggingFile
                   ? 'border-[#D4A04B] bg-[#D4A04B]/10'
                   : 'border-white/15 bg-[#13171D] hover:border-white/30'
@@ -395,20 +366,23 @@ export function PieceForge({
               <div className="space-y-1 min-w-0">
                 <p className="text-sm font-medium text-[#ECEAE4] flex items-center gap-1.5">
                   <ImagePlus className="w-4 h-4 text-[#D4A04B]" />
-                  {imageUrl ? 'Replace uploaded picture' : 'Click or drop an image here'}
+                  {imageUrl ? 'Replace uploaded picture' : 'Tap to choose or drop an image'}
                 </p>
                 <p className="text-xs text-[#9AA3B2]">
-                  PNG, JPG, WebP, or GIF. Automatically cropped square and synced into online Custom matches.
+                  PNG, JPG, WebP, HEIC, or GIF from Photos. Automatically cropped square and synced into online Custom matches.
                 </p>
               </div>
               <input
-                ref={fileInputRef}
                 type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => void handleFile(e.target.files?.[0])}
+                accept={IMAGE_FILE_ACCEPT}
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void handleFile(file);
+                }}
               />
-            </div>
+            </label>
             {/* Quick art buttons from our generated emblems */}
             <div className="flex items-center gap-2 pt-1 flex-wrap">
               <span className="text-xs text-[#9AA3B2]">Or pick starter art:</span>

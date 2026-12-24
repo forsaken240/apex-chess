@@ -30,6 +30,7 @@ import type {
   WorkshopPieceSetItem,
 } from '../shared/types';
 import { parseFirestoreErrorMessage } from '../lib/firebase';
+import { IMAGE_FILE_ACCEPT, isLikelyImageFile } from '../lib/imageUpload';
 import {
   deleteWorkshopPiece,
   deleteWorkshopPieceSet,
@@ -282,8 +283,8 @@ export function WorkshopView({
 
   const handleUploadSlot = async (slot: PieceImageSlot, file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onError('Please pick a PNG, JPG, WebP, or GIF image.');
+    if (!isLikelyImageFile(file)) {
+      onError('Please pick a PNG, JPG, WebP, HEIC, or GIF image.');
       return;
     }
     setUploadingSlot(slot);
@@ -291,7 +292,7 @@ export function WorkshopView({
       const dataUrl = await resizePieceSetImage(file);
       setSetImages((prev) => ({ ...prev, [slot]: dataUrl }));
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not process image.');
+      onError(err instanceof Error ? err.message : 'Could not process image. Try a JPG or PNG photo.');
     } finally {
       setUploadingSlot(null);
     }
@@ -1007,14 +1008,14 @@ export function WorkshopView({
                       const slot = `${color}${pt.type}` as PieceImageSlot;
                       const hasDirect = Boolean(setImages[slot]);
                       const busy = uploadingSlot === slot;
+                      const inputId = `piece-slot-upload-${slot}`;
                       return (
                         <div
                           key={slot}
                           className="relative bg-[#13171D] border border-white/10 rounded-md p-2 flex flex-col items-center gap-1.5"
                         >
-                          <button
-                            type="button"
-                            onClick={() => slotInputRefs.current[slot]?.click()}
+                          <label
+                            htmlFor={inputId}
                             className="w-full aspect-square rounded overflow-hidden flex items-center justify-center p-1 cursor-pointer hover:ring-1 hover:ring-[#D4A04B] transition-all"
                             style={{
                               backgroundColor: color === 'w' ? activeBoard.dark : activeBoard.light,
@@ -1031,20 +1032,19 @@ export function WorkshopView({
                                 customSetOverride={draftSet}
                               />
                             )}
-                          </button>
+                          </label>
 
                           <div className="w-full flex items-center justify-between gap-1">
                             <span className="text-[11px] font-medium text-[#CFD5DF] truncate">
                               {pt.label}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => slotInputRefs.current[slot]?.click()}
-                              className="text-[#D4A04B] hover:text-[#E5B869] cursor-pointer shrink-0"
+                            <label
+                              htmlFor={inputId}
+                              className="text-[#D4A04B] hover:text-[#E5B869] cursor-pointer shrink-0 p-0.5"
                               title={hasDirect ? 'Replace image' : 'Upload image'}
                             >
                               <ImagePlus className="w-3.5 h-3.5" />
-                            </button>
+                            </label>
                           </div>
 
                           {hasDirect && (
@@ -1059,15 +1059,17 @@ export function WorkshopView({
                           )}
 
                           <input
+                            id={inputId}
                             ref={(el) => {
                               slotInputRefs.current[slot] = el;
                             }}
                             type="file"
-                            accept="image/*"
-                            className="hidden"
+                            accept={IMAGE_FILE_ACCEPT}
+                            className="sr-only"
                             onChange={(e) => {
-                              void handleUploadSlot(slot, e.target.files?.[0]);
+                              const file = e.target.files?.[0];
                               e.target.value = '';
+                              void handleUploadSlot(slot, file);
                             }}
                           />
                         </div>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Shield, Snowflake, Sparkles, X, Zap } from 'lucide-react';
+import { EyeOff, Shield, Snowflake, Sparkles, X, Zap } from 'lucide-react';
 import { canUseAbility, toAlgebraic } from '../shared/chessEngine';
 import type {
   BoardPiece,
@@ -7,6 +7,7 @@ import type {
   CustomMovement,
   CustomPieceDef,
   GameState,
+  PieceColor,
   SquareCoord,
 } from '../shared/types';
 import { CustomPieceAvatar } from './ChessPieces';
@@ -19,6 +20,7 @@ interface CustomPieceInspectorProps {
   activeAbility: { piecePos: SquareCoord; ability: CustomAbility } | null;
   onSelectInspected: (coord: SquareCoord | null) => void;
   onActivateAbility: (piecePos: SquareCoord, ab: CustomAbility) => void;
+  viewerColor?: PieceColor | 'all';
 }
 
 const TRIGGER_LABELS: Record<CustomAbility['trigger'], string> = {
@@ -137,8 +139,12 @@ export function CustomPieceInspector({
   activeAbility,
   onSelectInspected,
   onActivateAbility,
+  viewerColor = 'all',
 }: CustomPieceInspectorProps) {
   const [tab, setTab] = useState<'abilities' | 'passives' | 'move'>('abilities');
+
+  const isHiddenFromViewer = (p: BoardPiece) =>
+    Boolean(p.invisibleTurns && p.invisibleTurns > 0 && viewerColor !== 'all' && p.color !== viewerColor);
 
   const boardCustomPieces = useMemo<CustomEntry[]>(() => {
     const list: CustomEntry[] = [];
@@ -146,6 +152,7 @@ export function CustomPieceInspector({
       for (let f = 0; f < 8; f++) {
         const p = game.board[r][f];
         if (!p || !p.customId) continue;
+        if (isHiddenFromViewer(p)) continue;
         const def = game.customPieces[p.customId];
         if (!def) continue;
         list.push({ coord: { rank: r, file: f }, piece: p, def });
@@ -158,19 +165,19 @@ export function CustomPieceInspector({
       return b.def.materialValue - a.def.materialValue;
     });
     return list;
-  }, [game]);
+  }, [game, viewerColor]);
 
   // Determine which piece to inspect: explicit selected custom piece > explicit inspected > null
   const activeEntry = useMemo<CustomEntry | null>(() => {
     const tryCoord = (coord: SquareCoord | null): CustomEntry | null => {
       if (!coord) return null;
       const p = game.board[coord.rank]?.[coord.file];
-      if (!p || !p.customId) return null;
+      if (!p || !p.customId || isHiddenFromViewer(p)) return null;
       const def = game.customPieces[p.customId];
       return def ? { coord, piece: p, def } : null;
     };
     return tryCoord(selectedSquare) ?? tryCoord(inspectedSquare);
-  }, [game, selectedSquare, inspectedSquare]);
+  }, [game, selectedSquare, inspectedSquare, viewerColor]);
 
   if (boardCustomPieces.length === 0) return null;
 
@@ -331,6 +338,7 @@ export function CustomPieceInspector({
             shields={piece.shields}
             frozen={piece.frozenTurns > 0}
             immortal={piece.immortal}
+            invisibleTurns={piece.invisibleTurns ?? 0}
           />
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-[#ECEAE4] truncate">{def.name}</h3>
@@ -353,9 +361,17 @@ export function CustomPieceInspector({
                   <Sparkles className="w-2.5 h-2.5" /> immortal
                 </span>
               )}
-              {!piece.shields && !piece.frozenTurns && !piece.immortal && (
-                <span className="text-[#788394]">No active statuses</span>
+              {Boolean(piece.invisibleTurns && piece.invisibleTurns > 0) && (
+                <span className="text-purple-300 flex items-center gap-0.5">
+                  <EyeOff className="w-2.5 h-2.5" /> invisible {piece.invisibleTurns}t
+                </span>
               )}
+              {!piece.shields &&
+                !piece.frozenTurns &&
+                !piece.immortal &&
+                !(piece.invisibleTurns && piece.invisibleTurns > 0) && (
+                  <span className="text-[#788394]">No active statuses</span>
+                )}
             </div>
           </div>
         </div>

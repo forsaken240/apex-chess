@@ -123,7 +123,8 @@ export type AbilityType =
   | 'global_strike'
   | 'win_on_reach'
   | 'aura_buff'
-  | 'paint_tiles';
+  | 'paint_tiles'
+  | 'invisible';
 
 export type TileEffectKind = 'paint' | 'hazard' | 'freeze' | 'buff' | 'portal' | 'scorch';
 export type TilePattern = 'square' | 'cross' | 'checker' | 'ring' | 'line';
@@ -251,6 +252,8 @@ export interface BoardPiece {
   immortal?: boolean;
   /** Aura bonus range / shield */
   auraBuffed?: boolean;
+  /** Number of opponent turns remaining while hidden from the opponent */
+  invisibleTurns?: number;
 }
 
 export interface SquareCoord {

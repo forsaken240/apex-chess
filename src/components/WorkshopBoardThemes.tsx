@@ -25,6 +25,7 @@ import type {
   WorkshopBoardThemeItem,
 } from '../shared/types';
 import { parseFirestoreErrorMessage } from '../lib/firebase';
+import { IMAGE_FILE_ACCEPT, isLikelyImageFile } from '../lib/imageUpload';
 import {
   BOARD_THEME_PRESETS,
   computeContrastCoordColor,
@@ -579,8 +580,8 @@ export function WorkshopBoardThemes({
 
   const handleUploadImage = async (slot: 'light' | 'dark' | 'board', file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onError('Please choose a PNG, JPG, WebP, or GIF picture.');
+    if (!isLikelyImageFile(file)) {
+      onError('Please choose a PNG, JPG, WebP, HEIC, or GIF picture.');
       return;
     }
     setUploadingImageSlot(slot);
@@ -599,7 +600,7 @@ export function WorkshopBoardThemes({
       else if (slot === 'dark') setDarkImageUrl(dataUrl);
       else setBoardImageUrl(dataUrl);
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Could not process image.');
+      onError(err instanceof Error ? err.message : 'Could not process image. Try a JPG or PNG photo.');
     } finally {
       setUploadingImageSlot(null);
     }
@@ -1128,14 +1129,14 @@ export function WorkshopBoardThemes({
                   ).map((item) => {
                     const busy = uploadingImageSlot === item.slot;
                     const previewStyle = getBoardImageLayerStyle(item.url, imageFit, item.scope);
+                    const inputId = `board-theme-upload-${item.slot}`;
                     return (
                       <div
                         key={item.slot}
                         className="relative bg-[#13171D] border border-white/10 rounded-md p-2.5 space-y-2"
                       >
-                        <button
-                          type="button"
-                          onClick={() => item.ref.current?.click()}
+                        <label
+                          htmlFor={inputId}
                           className="relative w-full h-24 sm:h-20 rounded overflow-hidden border border-white/12 flex items-center justify-center cursor-pointer hover:border-[#D4A04B]/70 transition-colors"
                           style={{
                             backgroundColor: item.fallbackHex,
@@ -1157,7 +1158,7 @@ export function WorkshopBoardThemes({
                               Replace
                             </span>
                           )}
-                        </button>
+                        </label>
 
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-medium text-[#CFD5DF] truncate">
@@ -1176,10 +1177,11 @@ export function WorkshopBoardThemes({
                         </div>
 
                         <input
+                          id={inputId}
                           ref={item.ref}
                           type="file"
-                          accept="image/*"
-                          className="hidden"
+                          accept={IMAGE_FILE_ACCEPT}
+                          className="sr-only"
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             e.target.value = '';

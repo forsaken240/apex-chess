@@ -94,6 +94,7 @@ const COMPILE_SCHEMA = {
               'win_on_reach',
               'aura_buff',
               'paint_tiles',
+              'invisible',
             ],
           },
           trigger: {
@@ -103,7 +104,7 @@ const COMPILE_SCHEMA = {
           description: { type: 'string', description: 'Clear plain-English description of what happens.' },
           size: { type: 'integer', description: 'Grid width for area_blast/freeze/push_pull/aura_buff/paint_tiles (e.g. 9 for a 9x9 nuke, 5 for 5x5, 3 for 3x3).' },
           range: { type: 'integer', description: 'Targeting range in squares (1..8, 8 = whole board).' },
-          power: { type: 'integer', description: 'Numeric magnitude: shield hits, freeze turns, lightning bounces, spawn count, extra turns.' },
+          power: { type: 'integer', description: 'Numeric magnitude: shield hits, freeze turns, invisible turns (e.g. 5 for invisible 5 turns), lightning bounces, spawn count, extra turns.' },
           affectsAllies: { type: 'boolean', description: 'True if friendly pieces are hit too.' },
           affectsSelf: { type: 'boolean', description: 'True if the casting piece is destroyed/affected.' },
           canKillKing: { type: 'boolean', description: 'True if the ability can kill or target kings (e.g. overpowered nuke!).' },
@@ -165,7 +166,14 @@ Core Design Rules:
 6. Crisp, Readable Writing:
    - Write short, evocative ability names (2–3 words).
    - Write plain-English 1-sentence descriptions specifying exact grid sizes, ranges, turns, and square color names so the player understands the rule at a glance.
-7. Always return valid JSON strictly matching the schema.`;
+7. STEALTH / INVISIBILITY:
+   - Whenever the user asks for stealth, invisibility, cloaking, hiding, vanishing, ghost mode, or becoming unseen by the opponent => use type="invisible", set power to the exact number of turns (default 5 if unspecified), and set vfxColor="#A855F7" (or user's chosen color).
+   - Map trigger accurately ("activate to become invisible for 5 turns" => "activated", "turns invisible after moving" => "on_move", "vanishes on capture" => "on_capture", "starts invisible for 4 turns" => "passive").
+8. Accuracy & Tactical Quality:
+   - Preserve exact user numbers for sizes, ranges, cooldowns, maxUses, and durations (0 for unlimited/permanent).
+   - Never drop secondary abilities when a prompt lists several; emit one crisp structured entry per mechanic.
+   - Estimate materialValue honestly relative to queen = 9 (e.g., strong stealth assassin ~8-12, 9x9 nuke ~25-40).
+9. Always return valid JSON strictly matching the schema.`;
 
 function createAbilityId(): string {
   return `ab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;

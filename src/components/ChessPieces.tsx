@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
-import { Shield, Snowflake, Sparkles } from 'lucide-react';
+import { EyeOff, Shield, Snowflake, Sparkles } from 'lucide-react';
 import type {
   BoardPiece,
   CustomPieceDef,
@@ -439,6 +439,7 @@ export function CustomPieceAvatar({
   shields = 0,
   frozen = false,
   immortal = false,
+  invisibleTurns = 0,
   frameOverride,
 }: {
   def: CustomPieceDef;
@@ -447,11 +448,13 @@ export function CustomPieceAvatar({
   shields?: number;
   frozen?: boolean;
   immortal?: boolean;
+  invisibleTurns?: number;
   frameOverride?: CustomPieceFrame;
 }) {
   const [imgError, setImgError] = useState(false);
   const { customFrame } = usePieceAppearance();
   const activeFrame = frameOverride ?? customFrame;
+  const isInvisible = invisibleTurns > 0;
 
   const shapeClass =
     activeFrame === 'square'
@@ -466,11 +469,15 @@ export function CustomPieceAvatar({
       : 'border-[#252B36] shadow-[0_3px_10px_rgba(0,0,0,0.65),0_0_0_1.5px_#D4A04B]';
 
   return (
-    <div className={`relative select-none flex items-center justify-center ${sizeClass}`}>
+    <div
+      className={`relative select-none flex items-center justify-center ${sizeClass} ${
+        isInvisible ? 'opacity-55' : ''
+      }`}
+    >
       <div
         className={`relative w-[88%] h-[88%] overflow-hidden border-[2.5px] bg-[#161B22] flex items-center justify-center ${shapeClass} ${ringClass} ${
           immortal ? 'ring-2 ring-[#D4A04B]' : ''
-        }`}
+        } ${isInvisible ? 'border-dashed ring-2 ring-purple-400/80' : ''}`}
       >
         {def.imageUrl && !imgError ? (
           <img
@@ -521,6 +528,16 @@ export function CustomPieceAvatar({
           <Sparkles className="w-2.5 h-2.5" />
         </span>
       )}
+
+      {isInvisible && (
+        <span
+          title={`Hidden from opponent for ${invisibleTurns} more turn(s)`}
+          className="absolute -bottom-0.5 -left-0.5 min-w-[20px] h-[16px] px-1 rounded-full bg-[#27183B] border border-purple-400/90 text-purple-200 text-[9px] font-mono font-bold flex items-center justify-center gap-0.5 shadow"
+        >
+          <EyeOff className="w-2.5 h-2.5" />
+          {invisibleTurns}
+        </span>
+      )}
     </div>
   );
 }
@@ -543,11 +560,13 @@ export function PieceRenderer({
         shields={piece.shields}
         frozen={piece.frozenTurns > 0}
         immortal={piece.immortal}
+        invisibleTurns={piece.invisibleTurns ?? 0}
       />
     );
   }
+  const isInvisible = Boolean(piece.invisibleTurns && piece.invisibleTurns > 0);
   return (
-    <div className={`relative flex items-center justify-center ${className}`}>
+    <div className={`relative flex items-center justify-center ${className} ${isInvisible ? 'opacity-55' : ''}`}>
       <StandardPieceSvg type={piece.type} color={piece.color} className="w-[88%] h-[88%]" />
       {piece.frozenTurns > 0 && (
         <div className="absolute inset-1 rounded-full bg-sky-400/25 flex items-center justify-center pointer-events-none">
@@ -557,6 +576,15 @@ export function PieceRenderer({
       {piece.shields > 0 && (
         <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-0.5 rounded-full bg-[#1C2C3E] border border-sky-400 text-sky-200 text-[9px] font-mono flex items-center justify-center">
           {piece.shields}
+        </span>
+      )}
+      {isInvisible && (
+        <span
+          title={`Hidden from opponent for ${piece.invisibleTurns} more turn(s)`}
+          className="absolute -bottom-0.5 -left-0.5 min-w-[20px] h-[16px] px-1 rounded-full bg-[#27183B] border border-purple-400/90 text-purple-200 text-[9px] font-mono font-bold flex items-center justify-center gap-0.5 shadow"
+        >
+          <EyeOff className="w-2.5 h-2.5" />
+          {piece.invisibleTurns}
         </span>
       )}
     </div>

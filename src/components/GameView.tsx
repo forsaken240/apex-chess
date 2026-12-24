@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Eye,
+  EyeOff,
   Flag,
   Handshake,
   RotateCw,
@@ -154,6 +156,7 @@ export function GameView({
   const [engineLabel, setEngineLabel] = useState<string>('Stockfish 19');
   const [copiedCode, setCopiedCode] = useState(false);
   const [chatInput, setChatInput] = useState('');
+  const [showPovMobile, setShowPovMobile] = useState(false);
 
   const sfRef = useRef<StockfishClient | null>(null);
   const lastEvalWhiteRef = useRef<number>(0);
@@ -178,6 +181,42 @@ export function GameView({
 
   const playerColor: PieceColor | undefined =
     playerRole === 'w' || playerRole === 'b' ? playerRole : undefined;
+
+  const viewerColor: PieceColor | 'all' =
+    opponentType === 'local' || playerRole === 'both' ? 'all' : playerColor ?? 'all';
+
+  const stockfishColor: PieceColor = playerColor === 'b' ? 'w' : 'b';
+  const showStockfishPov = game.mode === 'custom' && opponentType === 'stockfish';
+
+  const hiddenFromStockfishCount = useMemo(() => {
+    if (!showStockfishPov) return 0;
+    let count = 0;
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const p = game.board[r][f];
+        if (p && p.color !== stockfishColor && p.invisibleTurns && p.invisibleTurns > 0) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }, [game.board, showStockfishPov, stockfishColor]);
+
+  const isPieceHiddenFromViewer = (piece: GameState['board'][number][number]) =>
+    Boolean(
+      piece &&
+        piece.invisibleTurns &&
+        piece.invisibleTurns > 0 &&
+        viewerColor !== 'all' &&
+        piece.color !== viewerColor,
+    );
+
+  const visibleInspectedSquare = useMemo(() => {
+    if (!inspectedSquare) return null;
+    const p = game.board[inspectedSquare.rank]?.[inspectedSquare.file];
+    if (isPieceHiddenFromViewer(p)) return null;
+    return inspectedSquare;
+  }, [inspectedSquare, game.board, viewerColor]);
 
   // Initialize Stockfish Web Worker when playing against AI
   useEffect(() => {
@@ -522,7 +561,7 @@ export function GameView({
       if (
         coord.rank === activeAbility.piecePos.rank &&
         coord.file === activeAbility.piecePos.file &&
-        !['area_blast', 'freeze', 'push_pull', 'shield', 'extra_turn', 'immortal', 'aura_buff'].includes(
+        !['area_blast', 'freeze', 'push_pull', 'shield', 'extra_turn', 'immortal', 'aura_buff', 'invisible'].includes(
           activeAbility.ability.type,
         )
       ) {
@@ -564,13 +603,14 @@ export function GameView({
       }
     }
 
-    // 4. Select friendly piece (or inspect enemy custom piece!)
+    // 4. Select friendly piece (or inspect visible enemy custom piece!)
+    const canInspect = clickedPiece?.customId && !isPieceHiddenFromViewer(clickedPiece);
     if (clickedPiece && clickedPiece.color === game.turn) {
       setSelectedSquare(coord);
-      if (clickedPiece.customId) setInspectedSquare(coord);
+      if (canInspect) setInspectedSquare(coord);
     } else {
       setSelectedSquare(null);
-      if (clickedPiece?.customId) setInspectedSquare(coord);
+      if (canInspect) setInspectedSquare(coord);
     }
   };
 
@@ -590,7 +630,7 @@ export function GameView({
   };
 
   const handleTriggerAbilityForPiece = (piecePos: SquareCoord, ab: CustomAbility) => {
-    const instantSelf = ['shield', 'extra_turn', 'immortal', 'aura_buff'].includes(ab.type);
+    const instantSelf = ['shield', 'extra_turn', 'immortal', 'aura_buff', 'invisible'].includes(ab.type);
     if (instantSelf) {
       commitAbility({
         piecePos,
@@ -759,8 +799,64 @@ export function GameView({
     );
   };
 
+  const renderStockfishPovCard = () => (
+    <div className="bg-[#1B212A] border border-white/12 rounded-lg p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Eye className="w-3.5 h-3.5 text-[#D4A04B] shrink-0" />
+          <span className="text-xs font-semibold text-[#ECEAE4] truncate">Stockfish POV</span>
+        </div>
+        <span className="text-[10px] font-mono text-[#9AA3B2] shrink-0">
+          {stockfishColor === 'w' ? 'White' : 'Black'}
+        </span>
+      </div>
+
+      <div className="w-full max-w-[300px] mx-auto">
+        <ChessBoard
+          game={game}
+          flipped={stockfishColor === 'b'}
+          theme={theme}
+          showCoordinates={false}
+          showTileEffects={showTileEffects}
+          showMoveJudgments={false}
+          canInteract={false}
+          canPremove={false}
+          selectedSquare={null}
+          legalMovesForSelected={[]}
+          activeAbility={null}
+          selectedDropType={null}
+          legalDropSquares={[]}
+          activeEffects={activeEffects}
+          onSquareClick={() => {}}
+          onMoveDrop={() => {}}
+          onPromotionSelect={() => {}}
+          pendingPromotion={null}
+          onPromotionCancel={() => {}}
+          viewerColor={stockfishColor}
+          readOnly
+        />
+      </div>
+
+      <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-white/8">
+        <span className="text-[#9AA3B2] truncate">{engineLabel} view</span>
+        {hiddenFromStockfishCount > 0 ? (
+          <span className="text-purple-300 font-medium flex items-center gap-1 shrink-0">
+            <EyeOff className="w-3 h-3" />
+            {hiddenFromStockfishCount} hidden
+          </span>
+        ) : (
+          <span className="text-[#788394] shrink-0">Full board visible</span>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="max-w-[1380px] mx-auto px-2.5 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4">
+    <div
+      className={`${
+        showStockfishPov ? 'max-w-[1520px]' : 'max-w-[1380px]'
+      } mx-auto px-2.5 sm:px-6 py-3 sm:py-5 space-y-3 sm:space-y-4`}
+    >
       {/* Top Match Meta Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-2.5 sm:pb-3 border-b border-white/10">
         <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
@@ -847,9 +943,24 @@ export function GameView({
       </div>
 
       {/* Main Arena Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
-        {/* Left/Center: Eval Bar + Board */}
-        <div className="lg:col-span-8 flex flex-col gap-2.5 sm:gap-3">
+      <div
+        className={`grid grid-cols-1 gap-4 lg:gap-5 items-start ${
+          showStockfishPov ? 'xl:grid-cols-12 lg:grid-cols-12' : 'lg:grid-cols-12'
+        }`}
+      >
+        {/* Left Side: Live Stockfish POV Board (Custom Mode vs Stockfish) */}
+        {showStockfishPov && (
+          <div className="hidden xl:block xl:col-span-3 sticky top-20">
+            {renderStockfishPovCard()}
+          </div>
+        )}
+
+        {/* Center: Eval Bar + Playable Board */}
+        <div
+          className={`${
+            showStockfishPov ? 'lg:col-span-8 xl:col-span-6' : 'lg:col-span-8'
+          } flex flex-col gap-2.5 sm:gap-3`}
+        >
           {renderPlayerStrip(topColor)}
 
           {/* Compact horizontal eval bar on mobile */}
@@ -896,6 +1007,7 @@ export function GameView({
                 canInteract={canInteract}
                 canPremove={canPremove}
                 playerColor={playerColor}
+                viewerColor={viewerColor}
                 premove={premove}
                 premoveSelected={premoveSelected}
                 onCancelPremove={() => {
@@ -969,7 +1081,35 @@ export function GameView({
         </div>
 
         {/* Right Side Panel: Custom Abilities + Outcome + Move Log + Actions + Chat */}
-        <div className="lg:col-span-4 space-y-4">
+        <div
+          className={`${
+            showStockfishPov ? 'lg:col-span-4 xl:col-span-3' : 'lg:col-span-4'
+          } space-y-4`}
+        >
+          {/* Mobile / Tablet collapsible Stockfish POV toggle */}
+          {showStockfishPov && (
+            <div className="xl:hidden">
+              <button
+                type="button"
+                onClick={() => setShowPovMobile((v) => !v)}
+                className="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-[#1B212A] border border-white/12 flex items-center justify-between gap-2 text-xs font-medium text-[#ECEAE4] cursor-pointer hover:border-[#D4A04B]/60"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5 text-[#D4A04B]" />
+                  Stockfish POV
+                  {hiddenFromStockfishCount > 0 && (
+                    <span className="text-purple-300 font-mono text-[10px]">
+                      · {hiddenFromStockfishCount} hidden
+                    </span>
+                  )}
+                </span>
+                <span className="text-[11px] text-[#9AA3B2]">
+                  {showPovMobile ? 'Hide' : 'Show'}
+                </span>
+              </button>
+              {showPovMobile && <div className="mt-2">{renderStockfishPovCard()}</div>}
+            </div>
+          )}
           {/* Waiting for multiplayer opponent banner */}
           {game.status === 'waiting' && roomCode && (
             <div className="bg-[#1B212A] border border-[#D4A04B]/50 rounded-lg p-5 space-y-3">
@@ -1089,7 +1229,8 @@ export function GameView({
           <CustomPieceInspector
             game={game}
             selectedSquare={selectedSquare}
-            inspectedSquare={inspectedSquare}
+            inspectedSquare={visibleInspectedSquare}
+            viewerColor={viewerColor}
             canInteract={canInteract}
             activeAbility={activeAbility}
             onSelectInspected={(coord) => {

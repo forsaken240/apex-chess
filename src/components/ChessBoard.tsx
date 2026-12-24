@@ -236,6 +236,10 @@ interface ChessBoardProps {
   playerColor?: PieceColor;
   onCancelPremove?: () => void;
   lastMoveJudgment?: { kind: MoveJudgmentKind; note?: string } | null;
+  /** Whose eyes are viewing the board. Enemy pieces with invisibleTurns > 0 are hidden. */
+  viewerColor?: PieceColor | 'all';
+  /** Read-only preview board (e.g. Stockfish POV) with no interaction or shadow elevation */
+  readOnly?: boolean;
 }
 
 export function ChessBoard({
@@ -263,6 +267,8 @@ export function ChessBoard({
   playerColor,
   onCancelPremove,
   lastMoveJudgment = null,
+  viewerColor = 'all',
+  readOnly = false,
 }: ChessBoardProps) {
   const [hoverSquare, setHoverSquare] = useState<SquareCoord | null>(null);
   const [dragFrom, setDragFrom] = useState<SquareCoord | null>(null);
@@ -343,7 +349,9 @@ export function ChessBoard({
 
   return (
     <div
-      className="relative w-full aspect-square select-none touch-none rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.55)]"
+      className={`relative w-full aspect-square select-none ${
+        readOnly ? 'touch-pan-y shadow-[0_12px_28px_rgba(0,0,0,0.4)]' : 'touch-none shadow-[0_24px_60px_rgba(0,0,0,0.55)]'
+      } rounded-md overflow-hidden border-2`}
       style={{ borderColor: palette.borderColor }}
     >
       {/* Full-board uploaded backdrop image */}
@@ -358,20 +366,36 @@ export function ChessBoard({
           displayFiles.map((file, fIdx) => {
             const isLight = (rank + file) % 2 === 1;
             const key = `${rank},${file}`;
-            const piece = game.board[rank][file];
+            const rawPiece = game.board[rank][file];
+            const isHiddenFromViewer = Boolean(
+              rawPiece &&
+                rawPiece.invisibleTurns &&
+                rawPiece.invisibleTurns > 0 &&
+                viewerColor !== 'all' &&
+                rawPiece.color !== viewerColor,
+            );
+            const piece = isHiddenFromViewer ? null : rawPiece;
             const isSelected = selectedSquare?.rank === rank && selectedSquare?.file === file;
-            const isLastFrom = game.lastMove?.from.rank === rank && game.lastMove?.from.file === file;
-            const isLastTo = game.lastMove?.to.rank === rank && game.lastMove?.to.file === file;
+            const lastToPiece = game.lastMove ? game.board[game.lastMove.to.rank]?.[game.lastMove.to.file] : null;
+            const lastMoveIsHidden = Boolean(
+              lastToPiece &&
+                lastToPiece.invisibleTurns &&
+                lastToPiece.invisibleTurns > 0 &&
+                viewerColor !== 'all' &&
+                lastToPiece.color !== viewerColor,
+            );
+            const isLastFrom = !lastMoveIsHidden && game.lastMove?.from.rank === rank && game.lastMove?.from.file === file;
+            const isLastTo = !lastMoveIsHidden && game.lastMove?.to.rank === rank && game.lastMove?.to.file === file;
             const isPremoveFrom = premove?.from.rank === rank && premove?.from.file === file;
             const isPremoveTo = premove?.to.rank === rank && premove?.to.file === file;
             const isPremoveSelected = premoveSelected?.rank === rank && premoveSelected?.file === file;
-            const interactive = canInteract || canPremove;
+            const interactive = !readOnly && (canInteract || canPremove);
             const moveAction = legalTargetSet.get(key);
             const isDropTarget = selectedDropType !== null && dropTargetSet.has(key);
             const isAbilityTarget = abilityTargetSet.has(key);
             const isAbilityPreview = abilityPreviewSet.has(key);
             const isChecked = checkedKingKey === key;
-            const fxHit = effectSquaresMap.get(key);
+            const fxHit = isHiddenFromViewer ? undefined : effectSquaresMap.get(key);
             const tileEffect = showTileEffects ? game.tileEffects?.[key] : undefined;
             const safeTileColor = tileEffect ? normalizeHexColor(tileEffect.color, '') : '';
             const tileTitle = tileEffect

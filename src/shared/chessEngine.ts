@@ -109,12 +109,17 @@ function createStandardPiece(type: StandardPieceType, color: PieceColor): BoardP
 export function createCustomBoardPiece(def: CustomPieceDef, color: PieceColor): BoardPiece {
   let shields = 0;
   let immortal = false;
+  let invisibleTurns = 0;
   for (const ab of def.abilities) {
     if (ab.type === 'shield' && ab.trigger === 'passive') {
       shields += ab.power ?? 1;
     }
     if (ab.type === 'immortal' && ab.trigger === 'passive') {
       immortal = true;
+    }
+    if (ab.type === 'invisible' && ab.trigger === 'passive') {
+      const dur = ab.power && ab.power > 0 ? Math.min(40, Math.round(ab.power)) : 5;
+      invisibleTurns = Math.max(invisibleTurns, dur);
     }
   }
   return {
@@ -126,6 +131,7 @@ export function createCustomBoardPiece(def: CustomPieceDef, color: PieceColor): 
     shields,
     frozenTurns: 0,
     immortal,
+    ...(invisibleTurns > 0 ? { invisibleTurns } : {}),
     abilityCooldowns: {},
     abilityUses: {},
   };
@@ -892,7 +898,13 @@ export function previewAbilityTargets(
         if (dist <= maxRange) targets.push({ rank: r, file: f });
       }
     }
-  } else if (ability.type === 'shield' || ability.type === 'extra_turn' || ability.type === 'immortal' || ability.type === 'aura_buff') {
+  } else if (
+    ability.type === 'shield' ||
+    ability.type === 'extra_turn' ||
+    ability.type === 'immortal' ||
+    ability.type === 'aura_buff' ||
+    ability.type === 'invisible'
+  ) {
     // Self-activate immediately
     targets.push({ ...piecePos });
   }
@@ -1515,6 +1527,21 @@ function executeAbilityEffect(
       break;
     }
 
+    case 'invisible': {
+      const turns = ability.power && ability.power > 0 ? Math.min(40, Math.round(ability.power)) : 5;
+      piece.invisibleTurns = Math.max(piece.invisibleTurns ?? 0, turns);
+      effects.push({
+        id: nextId('fx'),
+        kind: 'banner',
+        color: vfxColor || '#A855F7',
+        squares: [piecePos],
+        label: `STEALTH (${turns}t)`,
+        createdAt: Date.now(),
+      });
+      tag = `STEALTH (${turns}t)`;
+      break;
+    }
+
     case 'aura_buff': {
       const size = ability.size ?? 3;
       const squares = getPatternSquares(piecePos, size, ability.tilePattern ?? 'square', piecePos);
@@ -1612,12 +1639,18 @@ function tickCooldownsAndFreeze(state: GameState, finishingColor: PieceColor): v
   for (let r = 0; r < 8; r++) {
     for (let f = 0; f < 8; f++) {
       const p = state.board[r][f];
-      if (!p || p.color !== finishingColor) continue;
-      if (p.frozenTurns > 0) p.frozenTurns -= 1;
-      if (p.abilityCooldowns) {
-        for (const key of Object.keys(p.abilityCooldowns)) {
-          if (p.abilityCooldowns[key] > 0) p.abilityCooldowns[key] -= 1;
+      if (!p) continue;
+      if (p.color === finishingColor) {
+        if (p.frozenTurns > 0) p.frozenTurns -= 1;
+        if (p.abilityCooldowns) {
+          for (const key of Object.keys(p.abilityCooldowns)) {
+            if (p.abilityCooldowns[key] > 0) p.abilityCooldowns[key] -= 1;
+          }
         }
+      } else if (p.invisibleTurns && p.invisibleTurns > 0) {
+        // Tick down invisibility when the opponent finishes their turn so a
+        // freshly cloaked piece stays hidden for the full number of enemy turns.
+        p.invisibleTurns = Math.max(0, p.invisibleTurns - 1);
       }
     }
   }
