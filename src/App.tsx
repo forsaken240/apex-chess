@@ -332,8 +332,26 @@ export default function App() {
           for (const localPiece of missingLocal) {
             await saveCustomPieceToCloud(fbUser.uid, localPiece);
           }
+          const localById = new Map(localUserPieces.map((lp) => [lp.id, lp]));
           const combinedCloudMap = new Map<string, CustomPieceDef>();
-          for (const p of [...cloudPieces, ...missingLocal]) combinedCloudMap.set(p.id, p);
+          for (const cp of cloudPieces) {
+            const lp = localById.get(cp.id);
+            const cloudFirst = cp.promptHistory?.[0] ?? '';
+            const localFirst = lp?.promptHistory?.[0] ?? '';
+            if (
+              lp &&
+              cloudFirst.length === 600 &&
+              localFirst.length > 600 &&
+              localFirst.startsWith(cloudFirst)
+            ) {
+              const healed: CustomPieceDef = { ...cp, promptHistory: lp.promptHistory };
+              combinedCloudMap.set(cp.id, healed);
+              void saveCustomPieceToCloud(fbUser.uid, healed).catch(() => {});
+            } else {
+              combinedCloudMap.set(cp.id, cp);
+            }
+          }
+          for (const p of missingLocal) combinedCloudMap.set(p.id, p);
           const mergedPieces: CustomPieceDef[] = STARTER_CUSTOM_PIECES.map(
             (sp) => combinedCloudMap.get(sp.id) ?? sp,
           );

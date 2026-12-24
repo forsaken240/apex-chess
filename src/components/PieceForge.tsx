@@ -431,17 +431,32 @@ export function PieceForge({
 
           {/* Step 3: Describe Abilities */}
           <div className="space-y-2">
-            <label htmlFor="piece-abilities" className="block text-sm font-semibold text-[#ECEAE4]">
-              03. Describe abilities for the AI (no cap, overpowered allowed)
-            </label>
+            <div className="flex items-baseline justify-between gap-2">
+              <label htmlFor="piece-abilities" className="block text-sm font-semibold text-[#ECEAE4]">
+                03. Describe abilities for the AI (no cap, overpowered allowed)
+              </label>
+              <span
+                className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                  abilityPrompt.length >= 3600 ? 'text-[#D4A04B]' : 'text-[#788394]'
+                }`}
+              >
+                {abilityPrompt.length}/4000
+              </span>
+            </div>
             <textarea
               id="piece-abilities"
               rows={4}
+              maxLength={4000}
               value={abilityPrompt}
               onChange={(e) => setAbilityPrompt(e.target.value)}
               placeholder="Example: Kills every piece in a 9x9 square and stains the squares red for 4 turns. Or paints a 5x5 purple checkerboard of deadly lava tiles."
               className="w-full px-3.5 py-2.5 text-sm bg-[#13171D] border border-white/12 rounded-md text-[#ECEAE4] placeholder:text-[#667085] focus:border-[#D4A04B] outline-none resize-y"
             />
+            {compiledPiece?.promptHistory && compiledPiece.promptHistory.length > 1 && (
+              <p className="text-[11px] text-[#9AA3B2]">
+                + {compiledPiece.promptHistory.length - 1} stacked ability prompt(s) also saved on this piece.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2 pt-1">
               {EXAMPLE_PROMPTS.map((ex, i) => (
                 <button
@@ -595,6 +610,7 @@ export function PieceForge({
                   <input
                     id="piece-forge-append"
                     type="text"
+                    maxLength={4000}
                     value={appendPrompt}
                     onChange={(e) => setAppendPrompt(e.target.value)}
                     onKeyDown={(e) => {

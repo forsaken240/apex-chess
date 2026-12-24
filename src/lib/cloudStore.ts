@@ -264,7 +264,7 @@ export async function saveCustomPieceToCloud(uid: string, piece: CustomPieceDef)
   if (Array.isArray(piece.promptHistory) && piece.promptHistory.length > 0) {
     baseFields.promptHistory = piece.promptHistory
       .slice(0, 50)
-      .map((s) => String(s).slice(0, 600));
+      .map((s) => String(s).slice(0, 4000));
   }
 
   try {
