@@ -87,12 +87,17 @@ function createStandardPiece(type, color) {
 function createCustomBoardPiece(def, color) {
   let shields = 0;
   let immortal = false;
+  let invisibleTurns = 0;
   for (const ab of def.abilities) {
     if (ab.type === "shield" && ab.trigger === "passive") {
       shields += ab.power ?? 1;
     }
     if (ab.type === "immortal" && ab.trigger === "passive") {
       immortal = true;
+    }
+    if (ab.type === "invisible" && ab.trigger === "passive") {
+      const dur = ab.power && ab.power > 0 ? Math.min(40, Math.round(ab.power)) : 5;
+      invisibleTurns = Math.max(invisibleTurns, dur);
     }
   }
   return {
@@ -105,6 +110,7 @@ function createCustomBoardPiece(def, color) {
     shields,
     frozenTurns: 0,
     immortal,
+    ...invisibleTurns > 0 ? { invisibleTurns } : {},
     abilityCooldowns: {},
     abilityUses: {}
   };
@@ -707,7 +713,7 @@ function previewAbilityTargets(state, piecePos, ability) {
         if (dist <= maxRange) targets.push({ rank: r, file: f });
       }
     }
-  } else if (ability.type === "shield" || ability.type === "extra_turn" || ability.type === "immortal" || ability.type === "aura_buff") {
+  } else if (ability.type === "shield" || ability.type === "extra_turn" || ability.type === "immortal" || ability.type === "aura_buff" || ability.type === "invisible") {
     targets.push({ ...piecePos });
   }
   return targets;
@@ -1234,6 +1240,20 @@ function executeAbilityEffect(state, piece, def, piecePos, ability, targetPos, e
       tag = "IMMORTAL";
       break;
     }
+    case "invisible": {
+      const turns = ability.power && ability.power > 0 ? Math.min(40, Math.round(ability.power)) : 5;
+      piece.invisibleTurns = Math.max(piece.invisibleTurns ?? 0, turns);
+      effects.push({
+        id: nextId("fx"),
+        kind: "banner",
+        color: vfxColor || "#A855F7",
+        squares: [piecePos],
+        label: `STEALTH (${turns}t)`,
+        createdAt: Date.now()
+      });
+      tag = `STEALTH (${turns}t)`;
+      break;
+    }
     case "aura_buff": {
       const size = ability.size ?? 3;
       const squares = getPatternSquares(piecePos, size, ability.tilePattern ?? "square", piecePos);
@@ -1312,12 +1332,16 @@ function tickCooldownsAndFreeze(state, finishingColor) {
   for (let r = 0; r < 8; r++) {
     for (let f = 0; f < 8; f++) {
       const p = state.board[r][f];
-      if (!p || p.color !== finishingColor) continue;
-      if (p.frozenTurns > 0) p.frozenTurns -= 1;
-      if (p.abilityCooldowns) {
-        for (const key of Object.keys(p.abilityCooldowns)) {
-          if (p.abilityCooldowns[key] > 0) p.abilityCooldowns[key] -= 1;
+      if (!p) continue;
+      if (p.color === finishingColor) {
+        if (p.frozenTurns > 0) p.frozenTurns -= 1;
+        if (p.abilityCooldowns) {
+          for (const key of Object.keys(p.abilityCooldowns)) {
+            if (p.abilityCooldowns[key] > 0) p.abilityCooldowns[key] -= 1;
+          }
         }
+      } else if (p.invisibleTurns && p.invisibleTurns > 0) {
+        p.invisibleTurns = Math.max(0, p.invisibleTurns - 1);
       }
     }
   }
@@ -2030,7 +2054,8 @@ var COMPILE_SCHEMA = {
               "global_strike",
               "win_on_reach",
               "aura_buff",
-              "paint_tiles"
+              "paint_tiles",
+              "invisible"
             ]
           },
           trigger: {
@@ -2040,7 +2065,7 @@ var COMPILE_SCHEMA = {
           description: { type: "string", description: "Clear plain-English description of what happens." },
           size: { type: "integer", description: "Grid width for area_blast/freeze/push_pull/aura_buff/paint_tiles (e.g. 9 for a 9x9 nuke, 5 for 5x5, 3 for 3x3)." },
           range: { type: "integer", description: "Targeting range in squares (1..8, 8 = whole board)." },
-          power: { type: "integer", description: "Numeric magnitude: shield hits, freeze turns, lightning bounces, spawn count, extra turns." },
+          power: { type: "integer", description: "Numeric magnitude: shield hits, freeze turns, invisible turns (e.g. 5 for invisible 5 turns), lightning bounces, spawn count, extra turns." },
           affectsAllies: { type: "boolean", description: "True if friendly pieces are hit too." },
           affectsSelf: { type: "boolean", description: "True if the casting piece is destroyed/affected." },
           canKillKing: { type: "boolean", description: "True if the ability can kill or target kings (e.g. overpowered nuke!)." },
@@ -2064,43 +2089,65 @@ var COMPILE_SCHEMA = {
   },
   required: ["symbol", "summary", "materialValue", "movement", "abilities"]
 };
-var SYSTEM_INSTRUCTION = `You are the master rules designer and JSON compiler for Apex Chess, a creative sandbox chess studio where custom pieces have NO power cap and NO limit on how many abilities they can have.
+var SYSTEM_INSTRUCTION = `You are the master chess rules designer and JSON compiler for Apex Chess, a creative sandbox chess studio where custom pieces have NO power cap and NO limit on how many abilities they can have.
 
-Your job is to translate a user's natural-language piece description (and optional uploaded piece artwork) into a super faithful, crisp, immediately fun JSON rules object that our TypeScript chess engine executes directly.
+Your job is to translate a user's natural-language piece description (and optional uploaded piece artwork) into a super faithful, unambiguous, immediately fun JSON rules object that our TypeScript chess engine executes directly.
 
-Core Design Rules:
-1. NEVER refuse, water down, or nerf overpowered abilities!
-   - Example: "9x9 nuke that kills everything including kings" => type="area_blast", size=9, canKillKing=true, affectsAllies=true, affectsSelf=true, tileColor="#DC2626", tileLabel="Fallout", tileKind="scorch", tileDuration=4.
-   - Unlimited uses => maxUses=0 and cooldown=0.
-2. There is NO cap on abilities. If the user asks for 1, 5, or 12 abilities, compile EVERY single requested mechanic distinctly (do not merge unrelated requests into one vague ability).
-3. Movement & Visual Intuition:
-   - Combine all requested archetypes (e.g. "queen + knight" => ["queen","knight"], maxRange=8).
-   - Flying/hopping/airborne/jumping => canJump=true.
-   - "Teleport anywhere" => canTeleportEmpty=true (and canTeleportCapture=true if onto enemies).
-   - Support customLeaps for unusual jumps like camel (3,1) or zebra (3,2).
-   - If artwork is uploaded and movement wasn't specified, match the vibe of the artwork creatively (e.g., winged/dragon => jump + queen/bishop; artillery/turret => rook/king; assassin/shadow => knight + teleport).
-4. Trigger Mapping:
-   - "when activated / fire / cast / paint / detonate / button" => "activated"
-   - "whenever it moves / leaves a trail / on landing / after moving" => "on_move"
-   - "when it captures / on kill" => "on_capture"
-   - "when captured / on death / dead man" => "on_death"
-   - "always / starts with / immune / passive" => "passive"
-5. BOARD SQUARE COLORING (IMPORTANT!):
-   - Whenever an ability involves changing square colors, painting, cursing, freezing, burning, scorching, poisoning, blessing, radiating, creating lava/ice/toxic/void/portal/holy zones, or leaving a trail \u2014 set tileColor to a vivid 6-digit hex color!
-   - Use type="paint_tiles" when the primary effect is coloring/marking/terraforming/trapping squares (supports tilePattern: "square", "cross", "checker", "ring", or "line").
-   - Also attach tileColor, tileDuration, tileLabel, and tileKind onto area_blast, line_laser, freeze, aura_buff, global_strike, convert, teleport, or push_pull whenever the effect would naturally stain or transform the board squares!
-   - Duration: use tileDuration=0 for "permanent / forever / rest of the game"; otherwise use a clear duration (typically 2\u20136 turns, matching what the user asks).
-   - Deadly floor: if enemies stepping on the colored tiles should die/burn/dissolve (e.g., lava, acid, landmine, radiation kill-zone), set damageEnemiesOnTile=true and tileKind="hazard".
-   - Pattern colors:
-     * Fire / Lava / Nuke / Scorch: #DC2626, #EA580C, #EF4444
-     * Ice / Frost / Freeze: #0EA5E9, #38BDF8
-     * Poison / Acid / Swamp / Nature / Heal: #22C55E, #10B981
-     * Arcane / Void / Curse / Gravity: #9333EA, #A855F7
-     * Electric / Laser / Royal Gold / Blessed: #F59E0B, #EAB308, #D4A04B
-     * If the user explicitly names a color (e.g. "pink", "neon blue", "black", "cyan", "lime"), translate that EXACT color into a vivid 6-digit hex code!
-6. Crisp, Readable Writing:
-   - Write short, evocative ability names (2\u20133 words).
-   - Write plain-English 1-sentence descriptions specifying exact grid sizes, ranges, turns, and square color names so the player understands the rule at a glance.
+Decompose EVERY clause and sentence carefully before emitting JSON so NO requested mechanic, number, color, or condition is ever dropped or distorted.
+
+1. NEVER refuse, water down, or nerf overpowered abilities:
+   - "9x9 nuke that kills everything including kings" => type="area_blast", size=9, canKillKing=true, affectsAllies=true, affectsSelf=true, tileColor="#DC2626", tileLabel="Fallout", tileKind="scorch", tileDuration=4.
+   - "unlimited uses" / no limit stated => maxUses=0, cooldown=0.
+   - There is NO cap on abilities. If the user describes 1, 5, or 15 mechanics, emit EVERY single one distinctly instead of merging unrelated mechanics together.
+
+2. EXACT TRIGGER MAPPING (critical \u2014 never confuse active vs passive!):
+   - "activated": manual button the player taps on their turn ("when activated", "can fire", "cast", "detonate", "press to", "use ability", "once per game shoot", "ability:").
+   - "passive": always active from turn 1 with NO button ("always", "starts with", "begins", "immune", "cannot be captured", "passive:", "starts invisible for 4 turns").
+   - "on_move": fires automatically after moving or teleporting ("whenever it moves", "after moving", "leaves a trail", "on landing", "each step").
+   - "on_capture": fires automatically after capturing an enemy ("when it captures", "on kill", "after taking a piece").
+   - "on_death": fires automatically when killed/captured/blasted ("when captured", "when destroyed", "on death", "revenge", "dead man's switch").
+   - If a prompt asks for BOTH (e.g., "starts with 2 shields and can activate to gain another"), emit TWO separate abilities: one passive shield (power=2) and one activated shield (power=1).
+
+3. EXACT ENGINE ABILITY REFERENCE (pick the closest exact enum):
+   - area_blast: destroys pieces in a square grid (size=3,5,7,9; range=1..8; check canKillKing, affectsAllies, affectsSelf).
+   - line_laser: beam along direction ("orthogonal"|"diagonal"|"all"|"forward", range=1..8, canKillKing).
+   - global_strike: snipes any single target within range (use range=8 for whole board; canKillKing).
+   - chain_lightning: hits target then bounces across enemies (power=number of bounces, range=1..8, canKillKing).
+   - convert: turns an enemy piece onto your side (range=1..8).
+   - freeze: locks pieces so they cannot move or use abilities (size=grid width, power=turns frozen, range=1..8, affectsAllies, tileColor="#0EA5E9").
+   - push_pull: shockwave or gravity vortex (pushMode="push"|"pull", size=grid width, range=1..8).
+   - shield: adds hit-absorbing charges (power=number of shields).
+   - immortal: immune to captures, blasts, and hazards.
+   - invisible: hides the piece from the opponent for N turns (power=turns hidden, default 5 if unspecified, vfxColor="#A855F7"). Owner still sees it faded with countdown.
+   - aura_buff: shields nearby allies inside size x size (power=shields granted, size=3..7, tilePattern, tileColor).
+   - teleport: instant blink to another square (range=8 for whole board).
+   - swap: swaps places with another piece (range=1..8, affectsAllies).
+   - summon: spawns a friendly piece (summonType="p"|"n"|"b"|"r"|"q"|"self", range=1..8).
+   - revive: brings back a captured friendly piece onto an empty square (range=1..8).
+   - extra_turn: grants extra move(s) immediately (power=extra turns, default 1).
+   - win_on_reach: instant victory on reaching targetRank (8 = enemy back rank).
+   - paint_tiles: colors squares in a pattern ("square"|"cross"|"checker"|"ring"|"line", size=1..9, range=1..8, tileColor, tileDuration=0 for permanent, tileLabel, tileKind, damageEnemiesOnTile=true if stepping on it kills enemies).
+
+4. MOVEMENT & ARTWORK:
+   - Combine ALL mentioned archetypes ("queen + knight" => ["queen","knight"], maxRange=8).
+   - Words like "flies", "hops", "airborne", "jumps over", "ghosts through" => canJump=true.
+   - "moves/teleports to any empty square" => canTeleportEmpty=true. "teleports onto/captures anywhere" => canTeleportCapture=true.
+   - "ignores check / ignores pins" => ignoreCheck=true.
+   - Unusual jumps ("camel", "zebra", "3x1", "4x2") => add exact {dx, dy} pairs to customLeaps (all positive/negative symmetries are handled by engine or include base vector).
+   - If movement is unstated and artwork is uploaded, infer thematic movement (winged/dragon => queen/bishop + jump; turret/artillery => rook/king; assassin/ninja/ghost => knight + bishop; tank/golem => rook/king).
+
+5. BOARD SQUARE COLORING:
+   - Whenever an ability mentions color, painting, scorching, fallout, lava, fire, ice, frost, poison, acid, toxic, void, curse, blessed, sacred, portal, glowing squares, or leaving a trail \u2014 set tileColor to a vivid 6-digit hex code!
+   - If the user names a specific color (pink, cyan, lime, gold, black, neon blue), translate THAT exact color to a vivid hex code.
+   - Defaults: Fire/Lava/Nuke=#DC2626/#EA580C, Ice/Frost=#0EA5E9, Acid/Poison/Heal=#22C55E/#10B981, Void/Stealth/Arcane=#9333EA/#A855F7, Gold/Laser/Blessed=#F59E0B/#EAB308.
+   - tileDuration=0 means permanent forever; otherwise match exact requested turns (default 3\u20135 if unspecified).
+   - If enemies entering painted squares should die/burn/dissolve, set damageEnemiesOnTile=true and tileKind="hazard".
+
+6. QUALITY & PRECISION:
+   - Preserve every exact number requested by the user (sizes, ranges, turns, bounces, cooldowns, maxUses).
+   - Keep ability names punchy (2\u20133 words) and descriptions crisp (1 plain-English sentence naming exact size/range/turns/color).
+   - Give an honest materialValue relative to pawn=1, knight=3, rook=5, queen=9 (strong stealth/utility pieces ~10\u201318, nukes/god pieces ~25\u201380).
+   - Double-check before returning: did you include EVERY mechanic from the prompt? Are active vs passive triggers accurate? Are there any duplicate abilities?
 7. Always return valid JSON strictly matching the schema.`;
 app.post("/api/pieces/compile", async (req, res) => {
   try {
@@ -2137,42 +2184,60 @@ app.post("/api/pieces/compile", async (req, res) => {
         }
       }
     }
+    const existingListSummary = compileMode === "append" && existingPiece ? (existingPiece.abilities ?? []).slice(0, 100).map((a) => {
+      const desc = a.description?.trim() ? ` \u2014 ${a.description.trim().slice(0, 120)}` : "";
+      return `- ${String(a.name).slice(0, 60)} (${a.type}, ${a.trigger})${desc}`;
+    }).join("\n") : "";
     const textPrompt = compileMode === "append" && existingPiece ? `Piece Name: "${name.trim()}"
 Mode: APPEND NEW ABILITIES to this existing piece.
 Existing movement: ${JSON.stringify(existingPiece.movement).slice(0, 1e3)}
-Existing abilities (${existingPiece.abilities.length}): ${existingPiece.abilities.slice(0, 100).map((a) => `${String(a.name).slice(0, 60)} (${a.type}, ${a.trigger})`).join(", ")}
+Existing abilities (${existingPiece.abilities.length}):
+${existingListSummary || "(none)"}
 
 User's new ability request to ADD:
 "${prompt.trim()}"
 
-Return the updated movement (keep existing movement unless the new prompt upgrades/changes it) and return ONLY the newly requested ability/abilities in the "abilities" array (do not duplicate existing ones unless modified).` : `Piece Name: "${name.trim()}"
+Return the updated movement (keep existing movement unchanged unless the new request upgrades or modifies it) and return ONLY the newly requested ability/abilities in the "abilities" array (do not duplicate existing ones unless explicitly replacing/upgrading them).` : `Piece Name: "${name.trim()}"
 User's full movement and ability description:
 "${prompt.trim()}"
 
-Compile this into a complete custom chess piece specification with ALL requested abilities (no caps, overpowered is welcome!).`;
+Compile this into a complete custom chess piece specification capturing EVERY single movement detail, ability, trigger (active vs passive vs event), number, and tile color requested. Do not skip anything.`;
     inputBlocks.push({ type: "text", text: textPrompt });
-    let timeoutHandle;
-    const interaction = await Promise.race([
-      ai.interactions.create({
-        model: "gemini-3.5-flash-lite",
-        system_instruction: SYSTEM_INSTRUCTION,
-        input: inputBlocks,
-        store: false,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema: COMPILE_SCHEMA
-        }
-      }),
-      new Promise((_resolve, reject) => {
-        timeoutHandle = setTimeout(
-          () => reject(new Error("AI request timed out after 30s. Please try again.")),
-          3e4
-        );
-      })
-    ]).finally(() => {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-    });
+    const callModel = () => {
+      let timeoutHandle;
+      return Promise.race([
+        ai.interactions.create({
+          model: "gemini-helium",
+          system_instruction: SYSTEM_INSTRUCTION,
+          input: inputBlocks,
+          generation_config: { thinking_level: "medium" },
+          store: false,
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: COMPILE_SCHEMA
+          }
+        }),
+        new Promise((_resolve, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error("AI request timed out after 45s. Please try again.")),
+            45e3
+          );
+        })
+      ]).finally(() => {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+      });
+    };
+    let interaction;
+    try {
+      interaction = await callModel();
+    } catch (firstErr) {
+      const msg = (firstErr instanceof Error ? firstErr.message : String(firstErr)).toLowerCase();
+      const isTransient = msg.includes("503") || msg.includes("unavailable") || msg.includes("overloaded") || msg.includes("econnreset") || msg.includes("fetch failed");
+      if (!isTransient) throw firstErr;
+      await new Promise((r) => setTimeout(r, 900));
+      interaction = await callModel();
+    }
     const trimmedOutput = interaction.output_text?.trim() ?? "";
     const raw = trimmedOutput.startsWith("```") ? trimmedOutput.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim() : trimmedOutput;
     if (!raw) {
@@ -2189,18 +2254,51 @@ Compile this into a complete custom chess piece specification with ALL requested
       }
       return void 0;
     };
+    const validAbilityTypes = /* @__PURE__ */ new Set([
+      "area_blast",
+      "line_laser",
+      "teleport",
+      "convert",
+      "summon",
+      "freeze",
+      "shield",
+      "extra_turn",
+      "revive",
+      "swap",
+      "chain_lightning",
+      "immortal",
+      "push_pull",
+      "global_strike",
+      "win_on_reach",
+      "aura_buff",
+      "paint_tiles",
+      "invisible"
+    ]);
+    const validTriggers = /* @__PURE__ */ new Set(["activated", "on_move", "on_capture", "on_death", "passive"]);
     const validTileKinds = /* @__PURE__ */ new Set(["paint", "hazard", "freeze", "buff", "portal", "scorch"]);
     const validTilePatterns = /* @__PURE__ */ new Set(["square", "cross", "checker", "ring", "line"]);
-    const compiledAbilities = (parsed.abilities ?? []).map((ab) => {
+    const compiledAbilities = (parsed.abilities ?? []).filter((ab) => ab && typeof ab === "object").map((ab) => {
       const safeVfx = sanitizeHex(ab.vfxColor);
       const safeTileColor = sanitizeHex(ab.tileColor);
       const safeTileKind = typeof ab.tileKind === "string" && validTileKinds.has(ab.tileKind) ? ab.tileKind : void 0;
       const safeTilePattern = typeof ab.tilePattern === "string" && validTilePatterns.has(ab.tilePattern) ? ab.tilePattern : void 0;
+      const rawType = typeof ab.type === "string" ? ab.type.trim().toLowerCase() : "";
+      const safeType = validAbilityTypes.has(rawType) ? rawType : "area_blast";
+      const rawTrigger = typeof ab.trigger === "string" ? ab.trigger.trim().toLowerCase() : "";
+      const safeTrigger = validTriggers.has(rawTrigger) ? rawTrigger : "activated";
+      const normalizedPower = ab.power !== void 0 ? Math.max(0, Math.min(40, Math.round(Number(ab.power) || 0))) : void 0;
       return {
         ...ab,
         id: nextId("ab"),
-        cooldown: Math.max(0, Math.min(30, ab.cooldown ?? 0)),
-        maxUses: Math.max(0, Math.min(99, ab.maxUses ?? 0)),
+        name: typeof ab.name === "string" && ab.name.trim() ? ab.name.trim().slice(0, 60) : safeType,
+        type: safeType,
+        trigger: safeTrigger,
+        description: typeof ab.description === "string" ? ab.description.trim().slice(0, 500) : "",
+        size: ab.size !== void 0 ? Math.max(1, Math.min(9, Math.round(Number(ab.size) || 3))) : void 0,
+        range: ab.range !== void 0 ? Math.max(1, Math.min(8, Math.round(Number(ab.range) || 8))) : void 0,
+        power: safeType === "invisible" && (!normalizedPower || normalizedPower <= 0) ? 5 : normalizedPower,
+        cooldown: Math.max(0, Math.min(30, Math.round(Number(ab.cooldown) || 0))),
+        maxUses: Math.max(0, Math.min(99, Math.round(Number(ab.maxUses) || 0))),
         vfxColor: safeVfx,
         tileColor: safeTileColor,
         tileDuration: ab.tileDuration !== void 0 ? Math.max(0, Math.min(40, Math.round(Number(ab.tileDuration) || 0))) : void 0,

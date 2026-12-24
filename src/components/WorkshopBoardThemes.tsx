@@ -419,7 +419,7 @@ export function WorkshopBoardThemes({
   const [darkImageUrl, setDarkImageUrl] = useState<string | undefined>(undefined);
   const [boardImageUrl, setBoardImageUrl] = useState<string | undefined>(undefined);
   const [imageOpacity, setImageOpacity] = useState<number>(0.85);
-  const [imageFit, setImageFit] = useState<BoardImageFit>('cover');
+  const [imageFit, setImageFit] = useState<BoardImageFit>('contain');
   const [uploadingImageSlot, setUploadingImageSlot] = useState<'light' | 'dark' | 'board' | null>(null);
   const lightImgInputRef = useRef<HTMLInputElement | null>(null);
   const darkImgInputRef = useRef<HTMLInputElement | null>(null);
@@ -541,7 +541,7 @@ export function WorkshopBoardThemes({
     setDarkImageUrl(undefined);
     setBoardImageUrl(undefined);
     setImageOpacity(0.85);
-    setImageFit('cover');
+    setImageFit('contain');
   };
 
   const applyPreset = (preset: (typeof BOARD_THEME_PRESETS)[number]) => {
@@ -573,7 +573,7 @@ export function WorkshopBoardThemes({
     setDarkImageUrl(t.darkImageUrl);
     setBoardImageUrl(t.boardImageUrl);
     setImageOpacity(typeof t.imageOpacity === 'number' ? t.imageOpacity : 0.85);
-    setImageFit(t.imageFit || 'cover');
+    setImageFit(t.imageFit || 'contain');
     setSubTab('studio');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -586,16 +586,20 @@ export function WorkshopBoardThemes({
     }
     setUploadingImageSlot(slot);
     try {
-      const dataUrl = await resizeBoardThemeImage(file, slot === 'board' ? 'board' : 'square');
-      const nextLight = slot === 'light' ? dataUrl : lightImageUrl;
-      const nextDark = slot === 'dark' ? dataUrl : darkImageUrl;
-      const nextBoard = slot === 'board' ? dataUrl : boardImageUrl;
-      const totalBytes =
-        (nextLight?.length || 0) + (nextDark?.length || 0) + (nextBoard?.length || 0);
-      if (totalBytes > 720000) {
-        onError('Combined board images exceed the 720 KB cloud limit. Remove or swap another image first.');
+      const otherBytes =
+        (slot === 'light' ? 0 : lightImageUrl?.length || 0) +
+        (slot === 'dark' ? 0 : darkImageUrl?.length || 0) +
+        (slot === 'board' ? 0 : boardImageUrl?.length || 0);
+      const remainingBudget = 720_000 - otherBytes;
+      if (remainingBudget < 12_000) {
+        onError('Other uploaded images already fill the 720 KB cloud limit. Remove one image first.');
         return;
       }
+      const dataUrl = await resizeBoardThemeImage(
+        file,
+        slot === 'board' ? 'board' : 'square',
+        remainingBudget,
+      );
       if (slot === 'light') setLightImageUrl(dataUrl);
       else if (slot === 'dark') setDarkImageUrl(dataUrl);
       else setBoardImageUrl(dataUrl);
@@ -1092,7 +1096,7 @@ export function WorkshopBoardThemes({
                   )}
                 </div>
                 <p className="text-[11px] text-[#9AA3B2] leading-snug">
-                  Upload PNG, JPG, or WebP images for light squares, dark squares, or a full-board background. Pictures auto-compress to stay fast on mobile and sync with your account.
+                  Upload PNG, JPG, or WebP images for light squares, dark squares, or a full-board background. Pictures automatically scale down to fit without cropping (switch between Fit, Cover, and Tile below).
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

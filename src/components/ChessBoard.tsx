@@ -40,8 +40,8 @@ export interface ResolvedBoardPalette {
 }
 
 export const BOARD_IMAGE_FIT_LABELS: Record<BoardImageFit, string> = {
+  contain: 'Fit',
   cover: 'Cover',
-  contain: 'Contain',
   repeat: 'Tile',
 };
 
@@ -60,7 +60,7 @@ export function getBoardImageLayerStyle(
   scope: 'board' | 'square',
 ): CSSProperties | undefined {
   if (!url) return undefined;
-  const safeFit = fit || 'cover';
+  const safeFit = fit || 'contain';
   const safeUrl = url.replace(/"/g, '%22').replace(/\)/g, '%29');
   if (safeFit === 'repeat') {
     return {
@@ -171,7 +171,7 @@ export function resolveBoardPalette(
           typeof custom.imageOpacity === 'number'
             ? Math.max(0.15, Math.min(1, custom.imageOpacity))
             : 0.85,
-        imageFit: custom.imageFit || 'cover',
+        imageFit: custom.imageFit || 'contain',
       };
     }
   }
@@ -182,7 +182,7 @@ export function resolveBoardPalette(
     borderColor: 'rgba(255,255,255,0.15)',
     texture: 'none',
     imageOpacity: 0.85,
-    imageFit: 'cover',
+    imageFit: 'contain',
   };
 }
 

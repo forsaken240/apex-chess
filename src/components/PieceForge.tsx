@@ -145,7 +145,7 @@ export function PieceForge({
     setStatusMsg(null);
 
     const controller = new AbortController();
-    const abortTimer = window.setTimeout(() => controller.abort(), 40_000);
+    const abortTimer = window.setTimeout(() => controller.abort(), 50_000);
     try {
       const res = await fetch('/api/pieces/compile', {
         method: 'POST',
@@ -188,7 +188,7 @@ export function PieceForge({
       setStatusMsg(`Saved "${created.name}" with ${created.abilities.length} executable ability(s). Add more anytime below.`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setErrorMsg('AI piece generation timed out after 40 seconds. Please try again.');
+        setErrorMsg('AI piece generation timed out after 50 seconds. Please try again.');
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'AI compilation failed.');
       }
@@ -205,7 +205,7 @@ export function PieceForge({
     setStatusMsg(null);
 
     const controller = new AbortController();
-    const abortTimer = window.setTimeout(() => controller.abort(), 40_000);
+    const abortTimer = window.setTimeout(() => controller.abort(), 50_000);
     try {
       const res = await fetch('/api/pieces/compile', {
         method: 'POST',
@@ -246,7 +246,7 @@ export function PieceForge({
       setStatusMsg(`Added ${newAbilities.length} new ability(s). Total: ${updated.abilities.length} (no cap!).`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setErrorMsg('Adding ability timed out after 40 seconds. Please try again.');
+        setErrorMsg('Adding ability timed out after 50 seconds. Please try again.');
       } else {
         setErrorMsg(err instanceof Error ? err.message : 'Failed to add ability.');
       }
@@ -395,7 +395,7 @@ export function PieceForge({
                   {imageUrl ? 'Replace uploaded picture' : 'Tap to choose or drop an image'}
                 </p>
                 <p className="text-xs text-[#9AA3B2]">
-                  PNG, JPG, WebP, HEIC, or GIF from Photos. Automatically cropped square and synced into online Custom matches.
+                  PNG, JPG, WebP, HEIC, or GIF from Photos. Automatically scaled down to fit the piece frame without cropping and synced into online Custom matches.
                 </p>
               </div>
               <input

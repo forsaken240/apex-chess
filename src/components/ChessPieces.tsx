@@ -475,28 +475,30 @@ export function CustomPieceAvatar({
       }`}
     >
       <div
-        className={`relative w-[88%] h-[88%] overflow-hidden border-[2.5px] bg-[#161B22] flex items-center justify-center ${shapeClass} ${ringClass} ${
+        className={`relative w-[88%] h-[88%] overflow-hidden border-[2.5px] bg-[#161B22] flex flex-col items-center justify-center ${shapeClass} ${ringClass} ${
           immortal ? 'ring-2 ring-[#D4A04B]' : ''
         } ${isInvisible ? 'border-dashed ring-2 ring-purple-400/80' : ''}`}
       >
         {def.imageUrl && !imgError ? (
-          <img
-            src={def.imageUrl}
-            alt={def.name}
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className={`w-full h-full object-cover ${color === 'b' ? 'brightness-90 contrast-110' : 'brightness-105'}`}
-            draggable={false}
-          />
+          <div className="w-full flex-1 min-h-0 flex items-center justify-center p-[4%]">
+            <img
+              src={def.imageUrl}
+              alt={def.name}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className={`max-w-full max-h-full w-full h-full object-contain ${color === 'b' ? 'brightness-90 contrast-110' : 'brightness-105'}`}
+              draggable={false}
+            />
+          </div>
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#2B3442] to-[#141920] text-[#ECEAE4]">
+          <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center bg-gradient-to-br from-[#2B3442] to-[#141920] text-[#ECEAE4]">
             <span className="font-mono text-xs font-bold tracking-tight">{def.symbol}</span>
           </div>
         )}
 
         {/* Crisp side indicator strip */}
         <span
-          className={`absolute bottom-0 inset-x-0 h-[20%] text-[8px] font-mono font-bold flex items-center justify-center leading-none tracking-tight ${
+          className={`w-full h-[20%] shrink-0 text-[8px] font-mono font-bold flex items-center justify-center leading-none tracking-tight ${
             color === 'w' ? 'bg-[#F6F1E5]/92 text-[#1A1D22]' : 'bg-[#12161C]/92 text-[#D4A04B]'
           }`}
         >

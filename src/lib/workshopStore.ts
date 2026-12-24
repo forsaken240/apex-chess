@@ -27,7 +27,7 @@ import type {
   WorkshopPieceSetItem,
 } from '../shared/types';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { loadImageDrawable } from './imageUpload';
+import { compressImageToBudget } from './imageUpload';
 
 const VALID_SLOTS: PieceImageSlot[] = [
   'wk', 'wq', 'wr', 'wb', 'wn', 'wp',
@@ -97,54 +97,13 @@ function sanitizeImagesMap(raw: unknown): CustomPieceSetImages {
  * keeping 12 custom piece slots safely under Firestore's 1MB document limit.
  */
 export async function resizePieceSetImage(file: File): Promise<string> {
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error('Image is too large (max 20 MB).');
-  }
-  const decoded = await loadImageDrawable(file);
-  try {
-    const size = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas is unavailable in this browser.');
-    }
-    ctx.clearRect(0, 0, size, size);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    // Preserve aspect ratio centered inside square (great for chess piece cutouts!)
-    const scale = Math.min(size / decoded.width, size / decoded.height);
-    const w = Math.max(1, decoded.width * scale);
-    const h = Math.max(1, decoded.height * scale);
-    const dx = (size - w) / 2;
-    const dy = (size - h) / 2;
-    ctx.drawImage(decoded.source, dx, dy, w, h);
-
-    let url = canvas.toDataURL('image/webp', 0.8);
-    if (!url.startsWith('data:image/webp') || url.length > 52000) {
-      url = canvas.toDataURL('image/webp', 0.58);
-    }
-    if (!url.startsWith('data:image/webp') || url.length > 58000) {
-      // Fill subtle dark backing only if falling back to JPEG
-      const jpgCanvas = document.createElement('canvas');
-      jpgCanvas.width = size;
-      jpgCanvas.height = size;
-      const jctx = jpgCanvas.getContext('2d');
-      if (jctx) {
-        jctx.fillStyle = '#181D25';
-        jctx.fillRect(0, 0, size, size);
-        jctx.drawImage(canvas, 0, 0);
-        url = jpgCanvas.toDataURL('image/jpeg', 0.72);
-      }
-    }
-    if (url.length > 68000) {
-      throw new Error('Image is still too large after compression. Try a simpler image.');
-    }
-    return url;
-  } finally {
-    decoded.cleanup();
-  }
+  return compressImageToBudget(file, {
+    targetSize: 128,
+    minSize: 40,
+    maxChars: 62_000,
+    fit: 'scale',
+    jpegBackground: '#181D25',
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -596,11 +555,11 @@ export const BOARD_THEME_PRESETS: Array<Omit<CustomBoardThemeDef, 'id' | 'create
   },
 ];
 
-export const VALID_BOARD_IMAGE_FITS: BoardImageFit[] = ['cover', 'contain', 'repeat'];
+export const VALID_BOARD_IMAGE_FITS: BoardImageFit[] = ['contain', 'cover', 'repeat'];
 const VALID_FIT_SET = new Set<BoardImageFit>(VALID_BOARD_IMAGE_FITS);
 
 export function sanitizeBoardImageFit(raw: unknown): BoardImageFit {
-  return VALID_FIT_SET.has(raw as BoardImageFit) ? (raw as BoardImageFit) : 'cover';
+  return VALID_FIT_SET.has(raw as BoardImageFit) ? (raw as BoardImageFit) : 'contain';
 }
 
 export function sanitizeBoardImageOpacity(raw: unknown): number {
@@ -642,66 +601,20 @@ export function estimateBoardThemeImagesKb(theme: {
 export async function resizeBoardThemeImage(
   file: File,
   kind: 'square' | 'board',
+  maxCharsOverride?: number,
 ): Promise<string> {
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error('Image is too large (max 20 MB).');
-  }
-  const targetSize = kind === 'board' ? 640 : 256;
-  const maxChars = kind === 'board' ? 350000 : 240000;
-  const decoded = await loadImageDrawable(file);
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = targetSize;
-    canvas.height = targetSize;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas is unavailable in this browser.');
-    }
-    ctx.clearRect(0, 0, targetSize, targetSize);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    // Center-crop to square so board squares and full boards fill cleanly without distortion
-    const scale = Math.max(targetSize / decoded.width, targetSize / decoded.height);
-    const w = Math.max(1, decoded.width * scale);
-    const h = Math.max(1, decoded.height * scale);
-    const dx = (targetSize - w) / 2;
-    const dy = (targetSize - h) / 2;
-    ctx.drawImage(decoded.source, dx, dy, w, h);
-
-    let url = canvas.toDataURL('image/webp', kind === 'board' ? 0.76 : 0.8);
-    if (!url.startsWith('data:image/webp') || url.length > maxChars * 0.75) {
-      url = canvas.toDataURL('image/webp', 0.56);
-    }
-    if (!url.startsWith('data:image/webp') || url.length > maxChars * 0.9) {
-      const jpgCanvas = document.createElement('canvas');
-      jpgCanvas.width = targetSize;
-      jpgCanvas.height = targetSize;
-      const jctx = jpgCanvas.getContext('2d');
-      if (jctx) {
-        jctx.fillStyle = '#181D25';
-        jctx.fillRect(0, 0, targetSize, targetSize);
-        jctx.drawImage(canvas, 0, 0);
-        url = jpgCanvas.toDataURL('image/jpeg', 0.68);
-      }
-    }
-    if (url.length > maxChars) {
-      const smallSize = kind === 'board' ? 420 : 160;
-      const sCanvas = document.createElement('canvas');
-      sCanvas.width = smallSize;
-      sCanvas.height = smallSize;
-      const sctx = sCanvas.getContext('2d');
-      if (sctx) {
-        sctx.drawImage(canvas, 0, 0, smallSize, smallSize);
-        url = sCanvas.toDataURL('image/jpeg', 0.62);
-      }
-    }
-    if (url.length > maxChars) {
-      throw new Error('Image is still too large after compression. Try a simpler image.');
-    }
-    return url;
-  } finally {
-    decoded.cleanup();
-  }
+  const defaultMax = kind === 'board' ? 350_000 : 240_000;
+  const maxChars = Math.max(
+    12_000,
+    maxCharsOverride !== undefined ? Math.min(defaultMax, maxCharsOverride) : defaultMax,
+  );
+  return compressImageToBudget(file, {
+    targetSize: kind === 'board' ? 640 : 256,
+    minSize: kind === 'board' ? 96 : 48,
+    maxChars,
+    fit: 'scale',
+    jpegBackground: '#181D25',
+  });
 }
 
 function parseCustomBoardThemeDoc(id: string, d: Record<string, unknown>, ownerFallback?: string): CustomBoardThemeDef {

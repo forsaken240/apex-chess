@@ -1,8 +1,10 @@
 /**
- * Mobile-safe image upload helpers.
+ * Mobile-safe image upload & automatic downscaling helpers.
  *
  * Works reliably with iOS Safari Photos, Android Gallery/WebViews, and desktop
- * browsers—including HEIC/HEIF files, empty MIME types, and large 12-48 MP photos.
+ * browsers—including HEIC/HEIF files, empty MIME types, and very large photos.
+ * Every image is progressively scaled down in dimensions & quality until it
+ * fits the target slot size and cloud byte budget.
  */
 
 export const IMAGE_FILE_ACCEPT =
@@ -159,60 +161,214 @@ export async function loadImageDrawable(
   };
 }
 
+export interface CompressImageOptions {
+  /** Starting maximum canvas edge in pixels (scales down automatically if needed). */
+  targetSize: number;
+  /** Minimum maximum edge allowed when shrinking to fit the byte budget. */
+  minSize?: number;
+  /** Maximum data URL character length allowed for the target slot. */
+  maxChars: number;
+  /**
+   * 'scale' preserves the full natural aspect ratio with no cropping or baked bars (best default);
+   * 'contain' pads into a square canvas; 'cover' center-crops into a square canvas.
+   */
+  fit: 'scale' | 'contain' | 'cover';
+  /** Solid backing color used only when falling back from WebP to JPEG. */
+  jpegBackground?: string;
+}
+
 /**
- * Resizes and centers any uploaded image into a crisp square WebP/PNG data URL
- * suitable for custom chess piece artwork.
+ * Draws `source` scaled down to fit within `size` using progressive halving when
+ * shrinking very large images so mobile & PC downscales remain crisp.
+ * With `fit: 'scale'`, the exact natural aspect ratio is preserved with zero cropping
+ * and zero baked-in letterbox bars.
  */
-export async function resizeSquarePieceArt(
-  file: File,
-  size = 256
-): Promise<string> {
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error('Image is too large (max 20 MB).');
+function renderFittedCanvas(
+  source: CanvasImageSource,
+  srcW: number,
+  srcH: number,
+  size: number,
+  fit: 'scale' | 'contain' | 'cover'
+): HTMLCanvasElement {
+  // Progressive pre-downscale if the source is much larger than the target slot
+  let currentSource: CanvasImageSource = source;
+  let curW = srcW;
+  let curH = srcH;
+  const maxStep = size * 2;
+  let tempCanvas: HTMLCanvasElement | null = null;
+
+  while (curW > maxStep && curH > maxStep) {
+    const nextW = Math.max(1, Math.round(curW * 0.5));
+    const nextH = Math.max(1, Math.round(curH * 0.5));
+    const step = document.createElement('canvas');
+    step.width = nextW;
+    step.height = nextH;
+    const sctx = step.getContext('2d');
+    if (!sctx) break;
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(currentSource, 0, 0, nextW, nextH);
+    currentSource = step;
+    curW = nextW;
+    curH = nextH;
+    tempCanvas = step;
   }
+
+  let canvasW = size;
+  let canvasH = size;
+  let drawW = size;
+  let drawH = size;
+  let dx = 0;
+  let dy = 0;
+
+  if (fit === 'scale') {
+    const scale = Math.min(1, size / Math.max(curW, curH));
+    canvasW = Math.max(1, Math.round(curW * scale));
+    canvasH = Math.max(1, Math.round(curH * scale));
+    drawW = canvasW;
+    drawH = canvasH;
+    dx = 0;
+    dy = 0;
+  } else {
+    const scale =
+      fit === 'cover'
+        ? Math.max(size / curW, size / curH)
+        : Math.min(size / curW, size / curH);
+    drawW = Math.max(1, Math.round(curW * scale));
+    drawH = Math.max(1, Math.round(curH * scale));
+    dx = Math.round((size - drawW) / 2);
+    dy = Math.round((size - drawH) / 2);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    if (tempCanvas) {
+      tempCanvas.width = 0;
+      tempCanvas.height = 0;
+    }
+    throw new Error('Canvas is unavailable in this browser.');
+  }
+  ctx.clearRect(0, 0, canvasW, canvasH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(currentSource, dx, dy, drawW, drawH);
+
+  // Release intermediate canvas eagerly on memory-constrained mobile devices
+  if (tempCanvas) {
+    tempCanvas.width = 0;
+    tempCanvas.height = 0;
+  }
+  return canvas;
+}
+
+function encodeJpegWithBg(
+  canvas: HTMLCanvasElement,
+  quality: number,
+  bgColor: string
+): string {
+  const jpgCanvas = document.createElement('canvas');
+  jpgCanvas.width = canvas.width;
+  jpgCanvas.height = canvas.height;
+  const jctx = jpgCanvas.getContext('2d');
+  if (!jctx) {
+    return canvas.toDataURL('image/png');
+  }
+  jctx.fillStyle = bgColor;
+  jctx.fillRect(0, 0, canvas.width, canvas.height);
+  jctx.drawImage(canvas, 0, 0);
+  const url = jpgCanvas.toDataURL('image/jpeg', quality);
+  jpgCanvas.width = 0;
+  jpgCanvas.height = 0;
+  return url;
+}
+
+/**
+ * Automatically scales down any uploaded photo/file in both quality and pixel
+ * dimensions until the resulting data URL fits cleanly inside `maxChars`.
+ */
+export async function compressImageToBudget(
+  file: File,
+  options: CompressImageOptions
+): Promise<string> {
+  const {
+    targetSize,
+    minSize = 32,
+    maxChars,
+    fit,
+    jpegBackground = '#181D25',
+  } = options;
+
   const decoded = await loadImageDrawable(file);
   try {
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas unavailable.');
-    ctx.clearRect(0, 0, size, size);
-    const scale = Math.min(size / decoded.width, size / decoded.height);
-    const w = Math.max(1, Math.round(decoded.width * scale));
-    const h = Math.max(1, Math.round(decoded.height * scale));
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(
-      decoded.source,
-      Math.round((size - w) / 2),
-      Math.round((size - h) / 2),
-      w,
-      h
-    );
-    let url = canvas.toDataURL('image/webp', 0.86);
-    if (!url.startsWith('data:image/webp') || url.length > 150000) {
-      url = canvas.toDataURL('image/webp', 0.65);
-    }
-    if (!url.startsWith('data:image/webp') || url.length > 150000) {
-      const jpgCanvas = document.createElement('canvas');
-      jpgCanvas.width = size;
-      jpgCanvas.height = size;
-      const jctx = jpgCanvas.getContext('2d');
-      if (jctx) {
-        jctx.fillStyle = '#141920';
-        jctx.fillRect(0, 0, size, size);
-        jctx.drawImage(canvas, 0, 0);
-        url = jpgCanvas.toDataURL('image/jpeg', 0.8);
-        if (url.length > 165000) {
-          url = jpgCanvas.toDataURL('image/jpeg', 0.64);
+    const qualities = [0.84, 0.72, 0.58, 0.44, 0.32];
+    const startEdge =
+      fit === 'scale'
+        ? Math.min(Math.round(targetSize), Math.max(decoded.width, decoded.height))
+        : Math.round(targetSize);
+    let size = Math.max(Math.min(minSize, startEdge), startEdge);
+    let bestUrl = '';
+
+    // 1. Try preserving transparency with WebP across descending sizes & qualities
+    //    (starting crisp at targetSize, shrinking smoothly until it fits maxChars).
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const canvas = renderFittedCanvas(
+        decoded.source,
+        decoded.width,
+        decoded.height,
+        size,
+        fit
+      );
+      try {
+        for (const q of qualities) {
+          const webp = canvas.toDataURL('image/webp', q);
+          if (webp.startsWith('data:image/webp')) {
+            if (!bestUrl || webp.length < bestUrl.length) bestUrl = webp;
+            if (webp.length <= maxChars) return webp;
+          } else {
+            // Browser does not support WebP encoding (e.g. older iOS Safari); skip WebP loop
+            break;
+          }
         }
-      } else {
-        url = canvas.toDataURL('image/png');
+
+        // Fall back to JPEG at the same size if WebP didn't fit (or isn't supported)
+        for (const q of qualities) {
+          const jpg = encodeJpegWithBg(canvas, q, jpegBackground);
+          if (!bestUrl || jpg.length < bestUrl.length) bestUrl = jpg;
+          if (jpg.length <= maxChars) return jpg;
+        }
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
       }
+
+      if (size <= minSize) break;
+      size = Math.max(minSize, Math.round(size * 0.78));
     }
-    return url;
+
+    // Return the smallest encoded result achieved (always tiny at minSize JPEG 0.32)
+    return bestUrl;
   } finally {
     decoded.cleanup();
   }
+}
+
+/**
+ * Scales down any uploaded image while preserving its full natural aspect ratio
+ * (no cropping, no baked-in bars) for custom chess piece artwork.
+ */
+export async function resizeSquarePieceArt(
+  file: File,
+  size = 200,
+  maxChars = 165_000
+): Promise<string> {
+  return compressImageToBudget(file, {
+    targetSize: size,
+    minSize: 48,
+    maxChars,
+    fit: 'scale',
+    jpegBackground: '#141920',
+  });
 }
