@@ -135,24 +135,33 @@ function pieceValue(piece: BoardPiece, state: GameState): number {
   return BASE_VALUE[piece.type];
 }
 
-function pstBonus(piece: BoardPiece, r: number, f: number, isEndgame: boolean): number {
-  const rr = piece.color === 'w' ? r : 7 - r;
+function pstBonus(
+  piece: BoardPiece,
+  r: number,
+  f: number,
+  isEndgame: boolean,
+  ranks: number,
+  files: number,
+): number {
+  const rrRaw = piece.color === 'w' ? r : ranks - 1 - r;
+  const rr = Math.min(7, Math.max(0, Math.round((rrRaw / Math.max(1, ranks - 1)) * 7)));
+  const ff = Math.min(7, Math.max(0, Math.round((f / Math.max(1, files - 1)) * 7)));
   if (piece.customId) {
-    return CENTER_BONUS[rr][f];
+    return CENTER_BONUS[rr][ff];
   }
   switch (piece.type) {
     case 'p':
-      return PAWN_PST[rr][f];
+      return PAWN_PST[rr][ff];
     case 'n':
-      return KNIGHT_PST[rr][f];
+      return KNIGHT_PST[rr][ff];
     case 'b':
-      return BISHOP_PST[rr][f];
+      return BISHOP_PST[rr][ff];
     case 'r':
-      return ROOK_PST[rr][f];
+      return ROOK_PST[rr][ff];
     case 'q':
-      return QUEEN_PST[rr][f];
+      return QUEEN_PST[rr][ff];
     case 'k':
-      return isEndgame ? KING_END_PST[rr][f] : KING_MID_PST[rr][f];
+      return isEndgame ? KING_END_PST[rr][ff] : KING_MID_PST[rr][ff];
   }
 }
 
@@ -171,9 +180,11 @@ export function evaluatePosition(
   let myBishops = 0;
   let oppBishops = 0;
   const opp = enemyOf(perspective);
+  const ranks = state.board.length || 8;
+  const files = state.board[0]?.length || 8;
 
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p || p.type === 'k') continue;
       if (respectFogOfWar && isHiddenFrom(p, perspective)) continue;
@@ -184,8 +195,8 @@ export function evaluatePosition(
 
   const signOf = (c: PieceColor) => (c === perspective ? 1 : -1);
 
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p) continue;
       // In fog-of-war evaluation, the bot genuinely cannot see enemy invisible pieces.
@@ -193,9 +204,9 @@ export function evaluatePosition(
 
       let val = pieceValue(p, state);
       if (state.mode !== 'antichess') {
-        val += pstBonus(p, r, f, isEndgame);
+        val += pstBonus(p, r, f, isEndgame, ranks, files);
         if (p.type === 'p' && !p.customId && state.mode === 'horde') {
-          const adv = p.color === 'w' ? r : 7 - r;
+          const adv = p.color === 'w' ? r : ranks - 1 - r;
           val += adv * 16;
         }
         if (p.type === 'b' && !p.customId) {
@@ -411,8 +422,10 @@ export function chooseBotDecision(state: GameState, skillLevel = 12): BotDecisio
   // 3. Custom activated abilities with smart fog-of-war target scoring
   if (state.mode === 'custom') {
     const opp = enemyOf(color);
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    const bRanks = state.board.length || 8;
+    const bFiles = state.board[0]?.length || 8;
+    for (let r = 0; r < bRanks; r++) {
+      for (let f = 0; f < bFiles; f++) {
         const p = state.board[r][f];
         if (!p || p.color !== color || !p.customId) continue;
         const def = state.customPieces[p.customId];

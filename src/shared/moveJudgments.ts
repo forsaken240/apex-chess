@@ -194,9 +194,10 @@ const PIECE_MAT: Record<StandardPieceType, number> = {
 
 function materialBalance(state: GameState, perspective: PieceColor): number {
   let score = 0;
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      const p = state.board[r][f];
+  for (let r = 0; r < state.board.length; r++) {
+    const row = state.board[r];
+    for (let f = 0; f < row.length; f++) {
+      const p = row[f];
       if (!p) continue;
       const val = p.customId
         ? state.customPieces[p.customId]?.materialValue ?? 10
@@ -237,9 +238,10 @@ function isSacrificeMove(afterState: GameState, mover: PieceColor, to: SquareCoo
 
   const enemy = afterState.turn;
   if (enemy === mover) return false;
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      const att = afterState.board[r][f];
+  for (let r = 0; r < afterState.board.length; r++) {
+    const row = afterState.board[r];
+    for (let f = 0; f < row.length; f++) {
+      const att = row[f];
       if (!att || att.color !== enemy) continue;
       const legal = getLegalMoves(afterState, { rank: r, file: f });
       if (legal.some((m) => m.to.rank === to.rank && m.to.file === to.file)) {

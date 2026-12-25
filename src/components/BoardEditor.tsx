@@ -16,10 +16,15 @@ import {
   createCustomBoardPiece,
   createEmptyBoardState,
   createInitialGameState,
+  createSizedStartingBoardState,
   FILES,
   fromAlgebraic,
+  getBoardDims,
+  MAX_BOARD_SIZE,
+  MIN_BOARD_SIZE,
   nextId,
   parseCustomFEN,
+  resizeBoardState,
   toCustomFEN,
   toFEN,
 } from '../shared/chessEngine';
@@ -157,14 +162,17 @@ export function BoardEditor({
   const currentCustomFen = useMemo(() => toCustomFEN(state), [state]);
   const currentStdFen = useMemo(() => toFEN(state), [state]);
 
+  const { ranks: boardRanks, files: boardFiles } = getBoardDims(state);
+  const isStandardSize = boardRanks === 8 && boardFiles === 8;
+
   const hasCustomOnBoard = useMemo(() => {
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
-        if (state.board[r][f]?.customId) return true;
+    for (let r = 0; r < boardRanks; r++) {
+      for (let f = 0; f < boardFiles; f++) {
+        if (state.board[r]?.[f]?.customId) return true;
       }
     }
     return false;
-  }, [state]);
+  }, [state, boardRanks, boardFiles]);
 
   // Sync editable FEN box whenever board mutates via clicking
   useEffect(() => {
@@ -184,7 +192,8 @@ export function BoardEditor({
           color: brush.color,
           hasMoved:
             brush.type === 'p' &&
-            ((brush.color === 'w' && coord.rank !== 1) || (brush.color === 'b' && coord.rank !== 6)),
+            ((brush.color === 'w' && coord.rank !== 1) ||
+              (brush.color === 'b' && coord.rank !== boardRanks - 2)),
           shields: 0,
           frozenTurns: 0,
         };
@@ -235,14 +244,25 @@ export function BoardEditor({
     if (found) handleLoadFen(found.fen);
   };
 
+  const handleResizeBoard = (nextRanks: number, nextFiles: number) => {
+    const r = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, nextRanks));
+    const f = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, nextFiles));
+    if (r === boardRanks && f === boardFiles) return;
+    setState((prev) => resizeBoardState(prev, r, f));
+    setFenError(null);
+    setFenNotice(`Board resized to ${f}×${r}.`);
+    window.setTimeout(() => setFenNotice(null), 1800);
+  };
+
   const handleMirrorColors = () => {
     setState((prev) => {
-      const next = createEmptyBoardState('custom', customRegistry);
-      for (let r = 0; r < 8; r++) {
-        for (let f = 0; f < 8; f++) {
-          const p = prev.board[r][f];
+      const dims = getBoardDims(prev);
+      const next = createEmptyBoardState('custom', customRegistry, dims.ranks, dims.files);
+      for (let r = 0; r < dims.ranks; r++) {
+        for (let f = 0; f < dims.files; f++) {
+          const p = prev.board[r]?.[f];
           if (!p) continue;
-          next.board[7 - r][f] = {
+          next.board[dims.ranks - 1 - r][f] = {
             ...p,
             id: nextId(p.color === 'w' ? 'b' : 'w'),
             color: p.color === 'w' ? 'b' : 'w',
@@ -282,8 +302,16 @@ export function BoardEditor({
   const customBoardThemes = useCustomBoardThemes();
   const palette = useBoardThemePalette(theme);
   const textureStyle = useMemo(() => getBoardTextureStyle(palette.texture), [palette.texture]);
-  const displayRanks = flipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
-  const displayFiles = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const displayRanks = useMemo(
+    () =>
+      Array.from({ length: boardRanks }, (_, i) => (flipped ? i : boardRanks - 1 - i)),
+    [boardRanks, flipped],
+  );
+  const displayFiles = useMemo(
+    () =>
+      Array.from({ length: boardFiles }, (_, i) => (flipped ? boardFiles - 1 - i : i)),
+    [boardFiles, flipped],
+  );
 
   const isBrushActive = (b: Brush) => {
     if (brush.kind !== b.kind) return false;
@@ -346,7 +374,14 @@ export function BoardEditor({
               <button
                 type="button"
                 onClick={() =>
-                  setState(createInitialGameState('custom', { customPieces: customRegistry }))
+                  setState(
+                    createSizedStartingBoardState(
+                      'custom',
+                      customRegistry,
+                      boardRanks,
+                      boardFiles,
+                    ),
+                  )
                 }
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-[#252E3B] text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer"
               >
@@ -355,7 +390,9 @@ export function BoardEditor({
               </button>
               <button
                 type="button"
-                onClick={() => setState(createEmptyBoardState('custom', customRegistry))}
+                onClick={() =>
+                  setState(createEmptyBoardState('custom', customRegistry, boardRanks, boardFiles))
+                }
                 className="px-3 py-1.5 rounded border border-white/12 bg-[#1B212A] hover:bg-red-500/20 text-xs font-medium text-[#ECEAE4] flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -377,27 +414,32 @@ export function BoardEditor({
                 {t('editor.swapSides')}
               </button>
             </div>
-            <select
-              aria-label="Board theme"
-              value={theme}
-              onChange={(e) => onChangeTheme(e.target.value)}
-              className="px-2.5 min-h-[36px] text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] cursor-pointer max-w-[160px]"
-            >
-              {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
-                <option key={t} value={t}>
-                  {BOARD_THEMES[t].label}
-                </option>
-              ))}
-              {customBoardThemes.length > 0 && (
-                <optgroup label="Custom Themes">
-                  {customBoardThemes.map((ct) => (
-                    <option key={ct.id} value={`custom:${ct.id}`}>
-                      {ct.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono tabular-nums text-[#D4A04B] px-2 py-1 rounded border border-[#D4A04B]/35 bg-[#D4A04B]/10">
+                {boardFiles}×{boardRanks}
+              </span>
+              <select
+                aria-label="Board theme"
+                value={theme}
+                onChange={(e) => onChangeTheme(e.target.value)}
+                className="px-2.5 min-h-[36px] text-base sm:text-xs bg-[#1B212A] border border-white/12 rounded text-[#ECEAE4] cursor-pointer max-w-[160px]"
+              >
+                {(Object.keys(BOARD_THEMES) as BoardTheme[]).map((t) => (
+                  <option key={t} value={t}>
+                    {BOARD_THEMES[t].label}
+                  </option>
+                ))}
+                {customBoardThemes.length > 0 && (
+                  <optgroup label="Custom Themes">
+                    {customBoardThemes.map((ct) => (
+                      <option key={ct.id} value={`custom:${ct.id}`}>
+                        {ct.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
           </div>
 
           {/* Interactive Editor Grid (supports mouse drag & touch drag painting) */}
@@ -408,8 +450,11 @@ export function BoardEditor({
             const imgOpacity = palette.imageOpacity;
             return (
           <div
-            className="relative w-full max-w-[600px] mx-auto aspect-square rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
-            style={{ borderColor: palette.borderColor }}
+            className="relative w-full max-w-[600px] mx-auto rounded-md overflow-hidden border-2 shadow-[0_24px_60px_rgba(0,0,0,0.5)] select-none touch-none"
+            style={{
+              borderColor: palette.borderColor,
+              aspectRatio: `${boardFiles} / ${boardRanks}`,
+            }}
             onTouchMove={(e) => {
               const touch = e.touches[0];
               if (!touch) return;
@@ -419,7 +464,14 @@ export function BoardEditor({
               const [rs, fs] = sqAttr.split(',');
               const r = Number(rs);
               const f = Number(fs);
-              if (Number.isInteger(r) && Number.isInteger(f) && r >= 0 && r < 8 && f >= 0 && f < 8) {
+              if (
+                Number.isInteger(r) &&
+                Number.isInteger(f) &&
+                r >= 0 &&
+                r < boardRanks &&
+                f >= 0 &&
+                f < boardFiles
+              ) {
                 applyBrushAt({ rank: r, file: f });
               }
             }}
@@ -433,7 +485,13 @@ export function BoardEditor({
                 style={{ ...boardBgStyle, opacity: imgOpacity }}
               />
             )}
-            <div className="relative z-[1] grid grid-cols-8 grid-rows-8 w-full h-full">
+            <div
+              className="relative z-[1] grid w-full h-full"
+              style={{
+                gridTemplateColumns: `repeat(${boardFiles}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${boardRanks}, minmax(0, 1fr))`,
+              }}
+            >
               {displayRanks.map((rank, rIdx) =>
                 displayFiles.map((file, fIdx) => {
                   const isLight = (rank + file) % 2 === 1;
@@ -484,7 +542,7 @@ export function BoardEditor({
                           {rank + 1}
                         </span>
                       )}
-                      {rIdx === 7 && (
+                      {rIdx === boardRanks - 1 && (
                         <span
                           className="absolute bottom-0.5 right-0.5 sm:right-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                           style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
@@ -623,11 +681,104 @@ export function BoardEditor({
             </div>
           </div>
 
-          {/* Rules Metadata (Turn, Castling, En Passant, Move Numbers) */}
+          {/* Rules Metadata (Board Size, Turn, Castling, En Passant, Move Numbers) */}
           <div className="bg-[#1B212A] border border-white/10 rounded-lg p-4 space-y-3 text-xs">
             <h2 className="text-sm font-semibold text-[#ECEAE4] pb-2 border-b border-white/10">
               Position settings
             </h2>
+
+            {/* Custom Board Size */}
+            <div className="space-y-2 pb-3 border-b border-white/10">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#9AA3B2]">Board size</span>
+                <span className="font-mono tabular-nums text-[#ECEAE4] font-semibold">
+                  {boardFiles} × {boardRanks}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <span className="text-[11px] text-[#788394]">Files (width)</span>
+                  <div className="flex items-center rounded border border-white/12 bg-[#13171D] overflow-hidden">
+                    <button
+                      type="button"
+                      aria-label="Decrease board width"
+                      disabled={boardFiles <= MIN_BOARD_SIZE}
+                      onClick={() => handleResizeBoard(boardRanks, boardFiles - 1)}
+                      className="min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center text-sm font-semibold text-[#ECEAE4] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <span className="flex-1 text-center font-mono tabular-nums text-xs text-[#ECEAE4]">
+                      {boardFiles}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase board width"
+                      disabled={boardFiles >= MAX_BOARD_SIZE}
+                      onClick={() => handleResizeBoard(boardRanks, boardFiles + 1)}
+                      className="min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center text-sm font-semibold text-[#ECEAE4] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[11px] text-[#788394]">Ranks (height)</span>
+                  <div className="flex items-center rounded border border-white/12 bg-[#13171D] overflow-hidden">
+                    <button
+                      type="button"
+                      aria-label="Decrease board height"
+                      disabled={boardRanks <= MIN_BOARD_SIZE}
+                      onClick={() => handleResizeBoard(boardRanks - 1, boardFiles)}
+                      className="min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center text-sm font-semibold text-[#ECEAE4] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <span className="flex-1 text-center font-mono tabular-nums text-xs text-[#ECEAE4]">
+                      {boardRanks}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase board height"
+                      disabled={boardRanks >= MAX_BOARD_SIZE}
+                      onClick={() => handleResizeBoard(boardRanks + 1, boardFiles)}
+                      className="min-w-[38px] min-h-[38px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center text-sm font-semibold text-[#ECEAE4] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+                {([
+                  [6, 6],
+                  [8, 8],
+                  [10, 10],
+                  [12, 12],
+                ] as const).map(([szR, szF]) => {
+                  const active = boardRanks === szR && boardFiles === szF;
+                  return (
+                    <button
+                      key={`${szF}x${szR}`}
+                      type="button"
+                      onClick={() => handleResizeBoard(szR, szF)}
+                      className={`min-h-[34px] sm:min-h-[28px] rounded border font-mono text-[11px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? 'border-[#D4A04B] bg-[#D4A04B]/20 text-[#ECEAE4]'
+                          : 'border-white/10 bg-[#13171D] text-[#9AA3B2] hover:text-[#ECEAE4] hover:border-white/25'
+                      }`}
+                    >
+                      {szF}×{szR}
+                    </button>
+                  );
+                })}
+              </div>
+              {!isStandardSize && (
+                <p className="text-[11px] text-[#9AA3B2] leading-snug">
+                  Custom size active — AI games use the built-in board engine automatically (Stockfish only supports 8×8).
+                </p>
+              )}
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
@@ -657,13 +808,13 @@ export function BoardEditor({
                 <input
                   id="ep-input"
                   type="text"
-                  maxLength={2}
+                  maxLength={3}
                   value={state.enPassant ? `${FILES[state.enPassant.file]}${state.enPassant.rank + 1}` : '-'}
                   onChange={(e) => {
                     const val = e.target.value.trim();
                     setState((prev) => ({
                       ...prev,
-                      enPassant: val === '-' || !val ? null : fromAlgebraic(val),
+                      enPassant: val === '-' || !val ? null : fromAlgebraic(val, prev.board),
                     }));
                   }}
                   className="w-full px-2.5 py-1.5 font-mono bg-[#13171D] border border-white/12 rounded text-[#ECEAE4] outline-none focus:border-[#D4A04B]"
@@ -672,7 +823,12 @@ export function BoardEditor({
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-[#9AA3B2]">Castling rights</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#9AA3B2]">Castling rights</span>
+                {!isStandardSize && (
+                  <span className="text-[10px] text-[#788394]">8×8 only</span>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
@@ -684,11 +840,14 @@ export function BoardEditor({
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex items-center gap-2 text-[#CFD5DF] cursor-pointer"
+                    className={`flex items-center gap-2 ${
+                      isStandardSize ? 'text-[#CFD5DF] cursor-pointer' : 'text-[#667085] cursor-not-allowed'
+                    }`}
                   >
                     <input
                       type="checkbox"
-                      checked={state.castling[key]}
+                      disabled={!isStandardSize}
+                      checked={isStandardSize && state.castling[key]}
                       onChange={(e) =>
                         setState((prev) => ({
                           ...prev,
@@ -776,7 +935,7 @@ export function BoardEditor({
               >
                 Load FEN
               </button>
-              {hasCustomOnBoard && (
+              {hasCustomOnBoard && isStandardSize && (
                 <button
                   type="button"
                   onClick={() => handleCopy('std', currentStdFen)}

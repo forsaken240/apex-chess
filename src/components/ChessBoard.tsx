@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   FILES,
+  getBoardDims,
   isInCheck,
   normalizeHexColor,
   previewAbilityAffectedSquares,
@@ -275,8 +276,17 @@ export function ChessBoard({
 
   const palette = useBoardThemePalette(theme);
   const textureStyle = useMemo(() => getBoardTextureStyle(palette.texture), [palette.texture]);
-  const displayRanks = flipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
-  const displayFiles = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
+  const { ranks: boardRanks, files: boardFiles } = getBoardDims(game);
+  const displayRanks = useMemo(
+    () =>
+      Array.from({ length: boardRanks }, (_, i) => (flipped ? i : boardRanks - 1 - i)),
+    [boardRanks, flipped],
+  );
+  const displayFiles = useMemo(
+    () =>
+      Array.from({ length: boardFiles }, (_, i) => (flipped ? boardFiles - 1 - i : i)),
+    [boardFiles, flipped],
+  );
 
   const legalTargetSet = useMemo(() => {
     const map = new Map<string, LegalAction>();
@@ -315,16 +325,16 @@ export function ChessBoard({
   const checkedKingKey = useMemo(() => {
     if (game.status !== 'active' && game.status !== 'checkmate') return null;
     if (!isInCheck(game, game.turn)) return null;
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
-        const p = game.board[r][f];
+    for (let r = 0; r < boardRanks; r++) {
+      for (let f = 0; f < boardFiles; f++) {
+        const p = game.board[r]?.[f];
         if (p && p.color === game.turn && p.type === 'k' && !p.customId) {
           return `${r},${f}`;
         }
       }
     }
     return null;
-  }, [game]);
+  }, [game, boardRanks, boardFiles]);
 
   const effectSquaresMap = useMemo(() => {
     const m = new Map<string, { color: string; kind: VisualEffect['kind'] }>();
@@ -349,10 +359,13 @@ export function ChessBoard({
 
   return (
     <div
-      className={`relative w-full aspect-square select-none ${
+      className={`relative w-full select-none ${
         readOnly ? 'touch-pan-y shadow-[0_12px_28px_rgba(0,0,0,0.4)]' : 'touch-none shadow-[0_24px_60px_rgba(0,0,0,0.55)]'
       } rounded-md overflow-hidden border-2`}
-      style={{ borderColor: palette.borderColor }}
+      style={{
+        borderColor: palette.borderColor,
+        aspectRatio: `${boardFiles} / ${boardRanks}`,
+      }}
     >
       {/* Full-board uploaded backdrop image */}
       {boardBgStyle && (
@@ -361,7 +374,13 @@ export function ChessBoard({
           style={{ ...boardBgStyle, opacity: imgOpacity }}
         />
       )}
-      <div className="relative z-[1] grid grid-cols-8 grid-rows-8 w-full h-full">
+      <div
+        className="relative z-[1] grid w-full h-full"
+        style={{
+          gridTemplateColumns: `repeat(${boardFiles}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${boardRanks}, minmax(0, 1fr))`,
+        }}
+      >
         {displayRanks.map((rank, rIdx) =>
           displayFiles.map((file, fIdx) => {
             const isLight = (rank + file) % 2 === 1;
@@ -571,7 +590,7 @@ export function ChessBoard({
                     {rank + 1}
                   </span>
                 )}
-                {showCoordinates && rIdx === 7 && (
+                {showCoordinates && rIdx === boardRanks - 1 && (
                   <span
                     className="absolute bottom-0.5 right-0.5 sm:right-1 z-10 text-[8px] sm:text-[10px] font-mono font-semibold leading-none pointer-events-none opacity-85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
                     style={{ color: isLight ? palette.lightCoord : palette.darkCoord }}
@@ -652,10 +671,10 @@ export function ChessBoard({
       {/* Center Shockwave & Banner VFX overlays */}
       {activeEffects.map((fx) => {
         if (fx.kind === 'blast' && fx.center) {
-          const dispRow = flipped ? 7 - fx.center.rank : fx.center.rank;
-          const dispCol = flipped ? 7 - fx.center.file : fx.center.file;
-          const topPct = (7 - dispRow + 0.5) * 12.5;
-          const leftPct = (dispCol + 0.5) * 12.5;
+          const dispRow = flipped ? boardRanks - 1 - fx.center.rank : fx.center.rank;
+          const dispCol = flipped ? boardFiles - 1 - fx.center.file : fx.center.file;
+          const topPct = (boardRanks - 1 - dispRow + 0.5) * (100 / boardRanks);
+          const leftPct = (dispCol + 0.5) * (100 / boardFiles);
           const spanPct = Math.min(180, fx.squares.length >= 25 ? 150 : 60);
           return (
             <div key={fx.id} className="absolute inset-0 pointer-events-none z-40 overflow-hidden">

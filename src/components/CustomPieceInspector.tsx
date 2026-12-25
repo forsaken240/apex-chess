@@ -148,9 +148,10 @@ export function CustomPieceInspector({
 
   const boardCustomPieces = useMemo<CustomEntry[]>(() => {
     const list: CustomEntry[] = [];
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
-        const p = game.board[r][f];
+    for (let r = 0; r < game.board.length; r++) {
+      const row = game.board[r];
+      for (let f = 0; f < row.length; f++) {
+        const p = row[f];
         if (!p || !p.customId) continue;
         if (isHiddenFromViewer(p)) continue;
         const def = game.customPieces[p.customId];

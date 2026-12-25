@@ -37,22 +37,57 @@ export function nextId(prefix = 'p'): string {
   return `${prefix}-${Date.now().toString(36)}-${_uidCounter.toString(36)}`;
 }
 
-export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+export const FILES = [
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+  'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p',
+];
 
-export function toAlgebraic(pos: SquareCoord): string {
-  return `${FILES[pos.file]}${pos.rank + 1}`;
+export const MIN_BOARD_SIZE = 4;
+export const MAX_BOARD_SIZE = 12;
+
+export function getBoardDims(state: { board: Array<Array<BoardPiece | null>> }): {
+  ranks: number;
+  files: number;
+} {
+  const ranks = state.board.length || 8;
+  const files = state.board[0]?.length || 8;
+  return { ranks, files };
 }
 
-export function fromAlgebraic(sq: string): SquareCoord | null {
-  if (!sq || sq.length !== 2) return null;
-  const file = FILES.indexOf(sq[0].toLowerCase());
-  const rank = parseInt(sq[1], 10) - 1;
-  if (file < 0 || file > 7 || Number.isNaN(rank) || rank < 0 || rank > 7) return null;
+export function isStandardBoardSize(state: { board: Array<Array<BoardPiece | null>> }): boolean {
+  const { ranks, files } = getBoardDims(state);
+  return ranks === 8 && files === 8;
+}
+
+export function toAlgebraic(pos: SquareCoord): string {
+  return `${FILES[pos.file] ?? '?'}${pos.rank + 1}`;
+}
+
+export function fromAlgebraic(
+  sq: string,
+  board?: Array<Array<BoardPiece | null>>,
+): SquareCoord | null {
+  if (!sq) return null;
+  const m = sq.trim().match(/^([a-z])(\d{1,2})$/i);
+  if (!m) return null;
+  const file = FILES.indexOf(m[1].toLowerCase());
+  const rank = parseInt(m[2], 10) - 1;
+  const maxRanks = board ? board.length : 8;
+  const maxFiles = board && board[0] ? board[0].length : 8;
+  if (file < 0 || file >= maxFiles || Number.isNaN(rank) || rank < 0 || rank >= maxRanks) {
+    return null;
+  }
   return { rank, file };
 }
 
-export function inBounds(rank: number, file: number): boolean {
-  return rank >= 0 && rank < 8 && file >= 0 && file < 8;
+export function inBounds(
+  rank: number,
+  file: number,
+  board?: Array<Array<BoardPiece | null>>,
+): boolean {
+  const maxRanks = board ? board.length : 8;
+  const maxFiles = board && board[0] ? board[0].length : 8;
+  return rank >= 0 && rank < maxRanks && file >= 0 && file < maxFiles;
 }
 
 export function enemyOf(color: PieceColor): PieceColor {
@@ -91,8 +126,8 @@ export function cloneState(state: GameState): GameState {
   };
 }
 
-function makeEmptyBoard(): Array<Array<BoardPiece | null>> {
-  return Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => null));
+function makeEmptyBoard(ranks = 8, files = 8): Array<Array<BoardPiece | null>> {
+  return Array.from({ length: ranks }, () => Array.from({ length: files }, () => null));
 }
 
 function createStandardPiece(type: StandardPieceType, color: PieceColor): BoardPiece {
@@ -333,10 +368,11 @@ export function getPieceSymbol(piece: BoardPiece, customPieces: Record<string, C
 }
 
 export function getPositionKey(state: GameState): string {
+  const { ranks, files } = getBoardDims(state);
   let s = '';
-  for (let r = 7; r >= 0; r--) {
+  for (let r = ranks - 1; r >= 0; r--) {
     let empty = 0;
-    for (let f = 0; f < 8; f++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p) {
         empty++;
@@ -363,10 +399,11 @@ export function getPositionKey(state: GameState): string {
 
 /** Generate standard FEN string for Stockfish UCI (for standard & chess960 positions) */
 export function toFEN(state: GameState): string {
+  const { ranks, files } = getBoardDims(state);
   let placement = '';
-  for (let r = 7; r >= 0; r--) {
+  for (let r = ranks - 1; r >= 0; r--) {
     let empty = 0;
-    for (let f = 0; f < 8; f++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p) {
         empty++;
@@ -384,16 +421,18 @@ export function toFEN(state: GameState): string {
   }
 
   let castlingStr = '';
-  if (state.mode === 'chess960') {
-    if (state.castling.wK) castlingStr += FILES[state.castling.wKRookFile].toUpperCase();
-    if (state.castling.wQ) castlingStr += FILES[state.castling.wQRookFile].toUpperCase();
-    if (state.castling.bK) castlingStr += FILES[state.castling.bKRookFile];
-    if (state.castling.bQ) castlingStr += FILES[state.castling.bQRookFile];
-  } else {
-    if (state.castling.wK) castlingStr += 'K';
-    if (state.castling.wQ) castlingStr += 'Q';
-    if (state.castling.bK) castlingStr += 'k';
-    if (state.castling.bQ) castlingStr += 'q';
+  if (ranks === 8 && files === 8) {
+    if (state.mode === 'chess960') {
+      if (state.castling.wK) castlingStr += FILES[state.castling.wKRookFile].toUpperCase();
+      if (state.castling.wQ) castlingStr += FILES[state.castling.wQRookFile].toUpperCase();
+      if (state.castling.bK) castlingStr += FILES[state.castling.bKRookFile];
+      if (state.castling.bQ) castlingStr += FILES[state.castling.bQRookFile];
+    } else {
+      if (state.castling.wK) castlingStr += 'K';
+      if (state.castling.wQ) castlingStr += 'Q';
+      if (state.castling.bK) castlingStr += 'k';
+      if (state.castling.bQ) castlingStr += 'q';
+    }
   }
 
   const ep = state.enPassant ? toAlgebraic(state.enPassant) : '-';
@@ -401,8 +440,10 @@ export function toFEN(state: GameState): string {
 }
 
 export function findKing(board: Array<Array<BoardPiece | null>>, color: PieceColor): SquareCoord | null {
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  const ranks = board.length;
+  const files = board[0]?.length ?? 0;
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = board[r][f];
       if (p && p.color === color && p.type === 'k' && !p.customId) {
         return { rank: r, file: f };
@@ -447,9 +488,11 @@ function getPseudoMovesForPiece(
 
   const actions: LegalAction[] = [];
   const enemy = enemyOf(piece.color);
+  const { ranks, files } = getBoardDims(state);
+  const maxSpan = Math.max(ranks, files);
 
   const pushIfValid = (toR: number, toF: number, opts?: Partial<LegalAction>) => {
-    if (!inBounds(toR, toF)) return;
+    if (!inBounds(toR, toF, state.board)) return;
     const target = state.board[toR][toF];
     if (target && target.color === piece.color) return;
     if (target && target.immortal && !attackOnly) return;
@@ -466,10 +509,10 @@ function getPseudoMovesForPiece(
     const def = state.customPieces[piece.customId];
     if (!def) return actions;
     const mv = def.movement;
-    const maxR = Math.min(8, Math.max(1, mv.maxRange || 8));
+    const maxR = !mv.maxRange || mv.maxRange >= 8 ? maxSpan : Math.max(1, mv.maxRange);
     const seen = new Set<string>();
     const addUnique = (toR: number, toF: number, opts?: Partial<LegalAction>) => {
-      if (!inBounds(toR, toF)) return;
+      if (!inBounds(toR, toF, state.board)) return;
       const key = `${toR},${toF}`;
       if (seen.has(key)) return;
       const target = state.board[toR][toF];
@@ -489,7 +532,7 @@ function getPseudoMovesForPiece(
         for (let step = 1; step <= limit; step++) {
           const r = from.rank + dr * step;
           const f = from.file + df * step;
-          if (!inBounds(r, f)) break;
+          if (!inBounds(r, f, state.board)) break;
           const target = state.board[r][f];
           if (!target) {
             addUnique(r, f);
@@ -517,13 +560,13 @@ function getPseudoMovesForPiece(
     }
     if (archs.has('pawn')) {
       const dir = piece.color === 'w' ? 1 : -1;
-      if (!attackOnly && inBounds(from.rank + dir, from.file) && !state.board[from.rank + dir][from.file]) {
+      if (!attackOnly && inBounds(from.rank + dir, from.file, state.board) && !state.board[from.rank + dir][from.file]) {
         addUnique(from.rank + dir, from.file);
       }
       for (const df of [-1, 1]) {
         const r = from.rank + dir;
         const f = from.file + df;
-        if (inBounds(r, f) && (attackOnly || state.board[r][f]?.color === enemy)) {
+        if (inBounds(r, f, state.board) && (attackOnly || state.board[r][f]?.color === enemy)) {
           addUnique(r, f);
         }
       }
@@ -535,8 +578,8 @@ function getPseudoMovesForPiece(
       }
     }
     if (!attackOnly && (mv.canTeleportEmpty || mv.canTeleportCapture)) {
-      for (let r = 0; r < 8; r++) {
-        for (let f = 0; f < 8; f++) {
+      for (let r = 0; r < ranks; r++) {
+        for (let f = 0; f < files; f++) {
           if (r === from.rank && f === from.file) continue;
           const target = state.board[r][f];
           if (!target && mv.canTeleportEmpty) {
@@ -554,15 +597,15 @@ function getPseudoMovesForPiece(
   switch (piece.type) {
     case 'p': {
       const dir = piece.color === 'w' ? 1 : -1;
-      const startRank = piece.color === 'w' ? 1 : 6;
+      const startRank = piece.color === 'w' ? 1 : Math.max(0, ranks - 2);
       const canDoubleFromHorde = state.mode === 'horde' && piece.color === 'w' && from.rank === 0;
-      const promoRank = piece.color === 'w' ? 7 : 0;
+      const promoRank = piece.color === 'w' ? ranks - 1 : 0;
 
       // Diagonal captures
       for (const df of [-1, 1]) {
         const r = from.rank + dir;
         const f = from.file + df;
-        if (!inBounds(r, f)) continue;
+        if (!inBounds(r, f, state.board)) continue;
         const target = state.board[r][f];
         if (attackOnly) {
           actions.push({ from, to: { rank: r, file: f }, isCapture: true });
@@ -587,14 +630,19 @@ function getPseudoMovesForPiece(
 
       if (!attackOnly) {
         const oneR = from.rank + dir;
-        if (inBounds(oneR, from.file) && !state.board[oneR][from.file]) {
+        if (inBounds(oneR, from.file, state.board) && !state.board[oneR][from.file]) {
           actions.push({
             from,
             to: { rank: oneR, file: from.file },
             promotion: oneR === promoRank ? 'q' : undefined,
           });
           const twoR = from.rank + 2 * dir;
-          if ((from.rank === startRank || canDoubleFromHorde) && inBounds(twoR, from.file) && !state.board[twoR][from.file]) {
+          if (
+            ranks >= 5 &&
+            (from.rank === startRank || canDoubleFromHorde) &&
+            inBounds(twoR, from.file, state.board) &&
+            !state.board[twoR][from.file]
+          ) {
             actions.push({ from, to: { rank: twoR, file: from.file } });
           }
         }
@@ -611,10 +659,10 @@ function getPseudoMovesForPiece(
     case 'q': {
       const dirs = piece.type === 'b' ? DIAG_DIRS : piece.type === 'r' ? ORTHO_DIRS : ALL_DIRS;
       for (const [dr, df] of dirs) {
-        for (let step = 1; step < 8; step++) {
+        for (let step = 1; step < maxSpan; step++) {
           const r = from.rank + dr * step;
           const f = from.file + df * step;
-          if (!inBounds(r, f)) break;
+          if (!inBounds(r, f, state.board)) break;
           const target = state.board[r][f];
           if (!target) {
             actions.push({ from, to: { rank: r, file: f } });
@@ -633,16 +681,23 @@ function getPseudoMovesForPiece(
       for (const [dr, df] of ALL_DIRS) {
         const r = from.rank + dr;
         const f = from.file + df;
-        if (!inBounds(r, f)) continue;
+        if (!inBounds(r, f, state.board)) continue;
         const target = state.board[r][f];
         // Atomic: Kings cannot capture
         if (state.mode === 'atomic' && target && target.color === enemy && !attackOnly) continue;
         pushIfValid(r, f);
       }
 
-      // Castling
-      if (!attackOnly && state.mode !== 'antichess' && state.mode !== 'racingKings' && !piece.hasMoved) {
-        const homeRank = piece.color === 'w' ? 0 : 7;
+      // Castling (standard 8x8 boards only)
+      if (
+        ranks === 8 &&
+        files === 8 &&
+        !attackOnly &&
+        state.mode !== 'antichess' &&
+        state.mode !== 'racingKings' &&
+        !piece.hasMoved
+      ) {
+        const homeRank = piece.color === 'w' ? 0 : ranks - 1;
         if (from.rank === homeRank && !isSquareAttacked(state, from, enemy)) {
           const tryCastle = (side: 'K' | 'Q') => {
             const allowed =
@@ -695,8 +750,9 @@ function getPseudoMovesForPiece(
 }
 
 export function isSquareAttacked(state: GameState, target: SquareCoord, byColor: PieceColor): boolean {
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  const { ranks, files } = getBoardDims(state);
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p || p.color !== byColor) continue;
       const attacks = getPseudoMovesForPiece(state, { rank: r, file: f }, true);
@@ -723,14 +779,18 @@ export function isInCheck(state: GameState, color: PieceColor): boolean {
   return isSquareAttacked(state, kingPos, enemyOf(color));
 }
 
-function getBlastSquares(center: SquareCoord, size: number): SquareCoord[] {
+function getBlastSquares(
+  center: SquareCoord,
+  size: number,
+  board?: Array<Array<BoardPiece | null>>,
+): SquareCoord[] {
   const half = Math.floor(size / 2);
   const res: SquareCoord[] = [];
   for (let dr = -half; dr <= half; dr++) {
     for (let df = -half; df <= half; df++) {
       const r = center.rank + dr;
       const f = center.file + df;
-      if (inBounds(r, f)) res.push({ rank: r, file: f });
+      if (inBounds(r, f, board)) res.push({ rank: r, file: f });
     }
   }
   return res;
@@ -741,6 +801,7 @@ function getPatternSquares(
   size: number,
   pattern: TilePattern = 'square',
   origin?: SquareCoord,
+  board?: Array<Array<BoardPiece | null>>,
 ): SquareCoord[] {
   const clampedSize = Math.min(15, Math.max(1, Math.round(size || 3)));
   const half = Math.floor(clampedSize / 2);
@@ -753,7 +814,7 @@ function getPatternSquares(
       for (let i = 1; i <= clampedSize; i++) {
         const r = origin.rank + dr * i;
         const f = origin.file + df * i;
-        if (!inBounds(r, f)) break;
+        if (!inBounds(r, f, board)) break;
         res.push({ rank: r, file: f });
       }
       return res;
@@ -764,7 +825,7 @@ function getPatternSquares(
     for (let df = -half; df <= half; df++) {
       const r = center.rank + dr;
       const f = center.file + df;
-      if (!inBounds(r, f)) continue;
+      if (!inBounds(r, f, board)) continue;
       if (pattern === 'cross' && dr !== 0 && df !== 0) continue;
       if (pattern === 'checker' && (Math.abs(dr + df) % 2 !== 0)) continue;
       if (pattern === 'ring' && Math.max(Math.abs(dr), Math.abs(df)) !== half) continue;
@@ -800,7 +861,7 @@ function paintSquaresOnBoard(
 
   state.tileEffects = state.tileEffects ?? {};
   for (const sq of squares) {
-    if (!inBounds(sq.rank, sq.file)) continue;
+    if (!inBounds(sq.rank, sq.file, state.board)) continue;
     const entry: BoardTileEffect = {
       color,
       label,
@@ -818,12 +879,14 @@ export function previewAbilityTargets(
   piecePos: SquareCoord,
   ability: CustomAbility,
 ): SquareCoord[] {
-  const piece = state.board[piecePos.rank][piecePos.file];
+  const piece = state.board[piecePos.rank]?.[piecePos.file];
   if (!piece || piece.color !== state.turn || piece.frozenTurns > 0) return [];
   if (ability.trigger !== 'activated') return [];
   if (!canUseAbility(piece, ability)) return [];
 
-  const maxRange = ability.range && ability.range > 0 ? ability.range : 8;
+  const { ranks, files } = getBoardDims(state);
+  const maxSpan = Math.max(ranks, files);
+  const maxRange = !ability.range || ability.range <= 0 || ability.range >= 8 ? maxSpan : ability.range;
   const targets: SquareCoord[] = [];
 
   if (
@@ -833,8 +896,8 @@ export function previewAbilityTargets(
     ability.type === 'paint_tiles'
   ) {
     // Can detonate / paint right on self OR any square within range
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         const dist = Math.max(Math.abs(r - piecePos.rank), Math.abs(f - piecePos.file));
         if (dist <= maxRange) targets.push({ rank: r, file: f });
       }
@@ -851,11 +914,11 @@ export function previewAbilityTargets(
     for (const [dr, df] of dirs) {
       const r = piecePos.rank + dr;
       const f = piecePos.file + df;
-      if (inBounds(r, f)) targets.push({ rank: r, file: f });
+      if (inBounds(r, f, state.board)) targets.push({ rank: r, file: f });
     }
   } else if (ability.type === 'teleport') {
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         if (r === piecePos.rank && f === piecePos.file) continue;
         const dist = Math.max(Math.abs(r - piecePos.rank), Math.abs(f - piecePos.file));
         if (dist > maxRange) continue;
@@ -866,8 +929,8 @@ export function previewAbilityTargets(
       }
     }
   } else if (ability.type === 'convert' || ability.type === 'global_strike' || ability.type === 'chain_lightning') {
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         const occ = state.board[r][f];
         if (!occ || occ.color === piece.color || occ.immortal) continue;
         if (!ability.canKillKing && occ.type === 'k') continue;
@@ -878,8 +941,8 @@ export function previewAbilityTargets(
       }
     }
   } else if (ability.type === 'swap') {
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         if (r === piecePos.rank && f === piecePos.file) continue;
         const occ = state.board[r][f];
         if (!occ) continue;
@@ -891,8 +954,8 @@ export function previewAbilityTargets(
     }
   } else if (ability.type === 'summon' || ability.type === 'revive') {
     if (ability.type === 'revive' && state.capturedHistory[piece.color].length === 0) return [];
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         if (state.board[r][f]) continue;
         const dist = Math.max(Math.abs(r - piecePos.rank), Math.abs(f - piecePos.file));
         if (dist <= maxRange) targets.push({ rank: r, file: f });
@@ -918,23 +981,25 @@ export function previewAbilityAffectedSquares(
   ability: CustomAbility,
   hoverTarget: SquareCoord,
 ): SquareCoord[] {
+  const { ranks, files } = getBoardDims(state);
+  const maxSpan = Math.max(ranks, files);
   if (ability.type === 'paint_tiles') {
-    const size = ability.tilePattern === 'line' ? ability.range ?? 8 : ability.size ?? 3;
-    return getPatternSquares(hoverTarget, size, ability.tilePattern ?? 'square', piecePos);
+    const size = ability.tilePattern === 'line' ? ability.range ?? maxSpan : ability.size ?? 3;
+    return getPatternSquares(hoverTarget, size, ability.tilePattern ?? 'square', piecePos, state.board);
   }
   if (ability.type === 'area_blast' || ability.type === 'freeze' || ability.type === 'push_pull') {
-    return getPatternSquares(hoverTarget, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos);
+    return getPatternSquares(hoverTarget, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos, state.board);
   }
   if (ability.type === 'line_laser') {
     const dr = Math.sign(hoverTarget.rank - piecePos.rank);
     const df = Math.sign(hoverTarget.file - piecePos.file);
     if (dr === 0 && df === 0) return [];
-    const maxLen = ability.range && ability.range > 0 ? ability.range : 8;
+    const maxLen = !ability.range || ability.range <= 0 || ability.range >= 8 ? maxSpan : ability.range;
     const squares: SquareCoord[] = [];
     for (let i = 1; i <= maxLen; i++) {
       const r = piecePos.rank + dr * i;
       const f = piecePos.file + df * i;
-      if (!inBounds(r, f)) break;
+      if (!inBounds(r, f, state.board)) break;
       squares.push({ rank: r, file: f });
     }
     return squares;
@@ -953,15 +1018,16 @@ export function canUseAbility(piece: BoardPiece, ability: CustomAbility): boolea
 
 export function getLegalMoves(state: GameState, from?: SquareCoord): LegalAction[] {
   if (state.status !== 'active') return [];
+  const { ranks, files } = getBoardDims(state);
   const allPseudo: LegalAction[] = [];
 
   if (from) {
-    const p = state.board[from.rank][from.file];
+    const p = state.board[from.rank]?.[from.file];
     if (!p || p.color !== state.turn) return [];
     allPseudo.push(...getPseudoMovesForPiece(state, from, false));
   } else {
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
+    for (let r = 0; r < ranks; r++) {
+      for (let f = 0; f < files; f++) {
         const p = state.board[r][f];
         if (!p || p.color !== state.turn) continue;
         allPseudo.push(...getPseudoMovesForPiece(state, { rank: r, file: f }, false));
@@ -1010,8 +1076,8 @@ export function getLegalMoves(state: GameState, from?: SquareCoord): LegalAction
   if (state.mode === 'antichess') {
     if (from) {
       let hasGlobalCapture = false;
-      for (let r = 0; r < 8 && !hasGlobalCapture; r++) {
-        for (let f = 0; f < 8 && !hasGlobalCapture; f++) {
+      for (let r = 0; r < ranks && !hasGlobalCapture; r++) {
+        for (let f = 0; f < files && !hasGlobalCapture; f++) {
           const p = state.board[r][f];
           if (!p || p.color !== state.turn) continue;
           if (getPseudoMovesForPiece(state, { rank: r, file: f }, false).some((m) => m.isCapture)) {
@@ -1031,11 +1097,12 @@ export function getLegalMoves(state: GameState, from?: SquareCoord): LegalAction
 export function getLegalDrops(state: GameState, pieceType: StandardPieceType): SquareCoord[] {
   if (state.mode !== 'crazyhouse' || state.status !== 'active') return [];
   if (!state.pocket[state.turn].includes(pieceType)) return [];
+  const { ranks, files } = getBoardDims(state);
   const drops: SquareCoord[] = [];
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       if (state.board[r][f] !== null) continue;
-      if (pieceType === 'p' && (r === 0 || r === 7)) continue;
+      if (pieceType === 'p' && (r === 0 || r === ranks - 1)) continue;
       const sim = cloneState(state);
       sim.board[r][f] = createStandardPiece(pieceType, state.turn);
       if (!isInCheck(sim, state.turn)) {
@@ -1161,14 +1228,15 @@ function executeAbilityEffect(
         dr === 0 && df === 0
           ? [[piece.color === 'w' ? 1 : -1, 0]]
           : [[dr, df]];
-      const maxLen = ability.range && ability.range > 0 ? ability.range : 8;
+      const maxSpan = Math.max(state.board.length, state.board[0]?.length ?? 8);
+      const maxLen = !ability.range || ability.range <= 0 || ability.range >= 8 ? maxSpan : ability.range;
       const beamSquares: SquareCoord[] = [];
       let kills = 0;
       for (const [drr, dff] of dirs) {
         for (let i = 1; i <= maxLen; i++) {
           const r = piecePos.rank + drr * i;
           const f = piecePos.file + dff * i;
-          if (!inBounds(r, f)) break;
+          if (!inBounds(r, f, state.board)) break;
           const sq = { rank: r, file: f };
           beamSquares.push(sq);
           const occ = state.board[r][f];
@@ -1200,7 +1268,7 @@ function executeAbilityEffect(
     }
 
     case 'teleport': {
-      if (!inBounds(center.rank, center.file)) break;
+      if (!inBounds(center.rank, center.file, state.board)) break;
       if (center.rank === piecePos.rank && center.file === piecePos.file) break;
       const occ = state.board[center.rank][center.file];
       if (occ && occ.color === piece.color) break;
@@ -1248,7 +1316,7 @@ function executeAbilityEffect(
     case 'freeze': {
       const size = ability.size ?? 3;
       const turns = ability.power ?? 1;
-      const squares = getPatternSquares(center, size, ability.tilePattern ?? 'square', piecePos);
+      const squares = getPatternSquares(center, size, ability.tilePattern ?? 'square', piecePos, state.board);
       let count = 0;
       for (const sq of squares) {
         const occ = state.board[sq.rank][sq.file];
@@ -1311,7 +1379,7 @@ function executeAbilityEffect(
       const maxSpawns = Math.max(1, ability.power ?? 1);
       const spawned: SquareCoord[] = [];
       const trySpawn = (sq: SquareCoord) => {
-        if (!inBounds(sq.rank, sq.file) || state.board[sq.rank][sq.file]) return false;
+        if (!inBounds(sq.rank, sq.file, state.board) || state.board[sq.rank][sq.file]) return false;
         state.board[sq.rank][sq.file] =
           sType === 'self'
             ? createCustomBoardPiece(def, piece.color)
@@ -1323,7 +1391,7 @@ function executeAbilityEffect(
         trySpawn(targetPos);
       }
       if (spawned.length < maxSpawns) {
-        const ring = getBlastSquares(center, 3);
+        const ring = getBlastSquares(center, 3, state.board);
         for (const sq of ring) {
           if (spawned.length >= maxSpawns) break;
           trySpawn(sq);
@@ -1418,10 +1486,11 @@ function executeAbilityEffect(
 
       for (let i = 0; i < bounces; i++) {
         // Find nearest unvisited enemy
+        const { ranks: bRanks, files: bFiles } = getBoardDims(state);
         let bestSq: SquareCoord | null = null;
-        let bestDist = 99;
-        for (let r = 0; r < 8; r++) {
-          for (let f = 0; f < 8; f++) {
+        let bestDist = 999;
+        for (let r = 0; r < bRanks; r++) {
+          for (let f = 0; f < bFiles; f++) {
             const k = `${r},${f}`;
             if (visited.has(k)) continue;
             const occ = state.board[r][f];
@@ -1483,7 +1552,7 @@ function executeAbilityEffect(
 
     case 'push_pull': {
       const mode = ability.pushMode ?? 'push';
-      const squares = getBlastSquares(center, ability.size ?? 3);
+      const squares = getBlastSquares(center, ability.size ?? 3, state.board);
       const affected: SquareCoord[] = [];
       for (const sq of squares) {
         if (sq.rank === center.rank && sq.file === center.file) continue;
@@ -1494,7 +1563,7 @@ function executeAbilityEffect(
         const df = Math.sign(sq.file - center.file);
         const stepR = mode === 'push' ? sq.rank + dr : sq.rank - dr;
         const stepF = mode === 'push' ? sq.file + df : sq.file - df;
-        if (inBounds(stepR, stepF) && !state.board[stepR][stepF]) {
+        if (inBounds(stepR, stepF, state.board) && !state.board[stepR][stepF]) {
           state.board[stepR][stepF] = occ;
           state.board[sq.rank][sq.file] = null;
           affected.push({ rank: stepR, file: stepF });
@@ -1544,7 +1613,7 @@ function executeAbilityEffect(
 
     case 'aura_buff': {
       const size = ability.size ?? 3;
-      const squares = getPatternSquares(piecePos, size, ability.tilePattern ?? 'square', piecePos);
+      const squares = getPatternSquares(piecePos, size, ability.tilePattern ?? 'square', piecePos, state.board);
       let buffed = 0;
       for (const sq of squares) {
         const occ = state.board[sq.rank][sq.file];
@@ -1571,8 +1640,9 @@ function executeAbilityEffect(
 
     case 'paint_tiles': {
       const pattern = ability.tilePattern ?? 'square';
-      const size = pattern === 'line' ? ability.range ?? 8 : ability.size ?? 3;
-      const squares = getPatternSquares(center, size, pattern, piecePos);
+      const maxSpan = Math.max(state.board.length, state.board[0]?.length ?? 8);
+      const size = pattern === 'line' ? ability.range ?? maxSpan : ability.size ?? 3;
+      const squares = getPatternSquares(center, size, pattern, piecePos, state.board);
       const color = normalizeHexColor(ability.tileColor, vfxColor);
       paintSquaresOnBoard(state, squares, ability, piece.color, color, 4);
       let hazardsHit = 0;
@@ -1604,11 +1674,13 @@ function executeAbilityEffect(
     }
 
     case 'win_on_reach': {
-      const goal = piece.color === 'w' ? (ability.targetRank ?? 8) - 1 : 8 - (ability.targetRank ?? 8);
+      const bRanks = state.board.length || 8;
+      const targetR = Math.min(bRanks, Math.max(1, ability.targetRank ?? bRanks));
+      const goal = piece.color === 'w' ? targetR - 1 : bRanks - targetR;
       if (piecePos.rank === goal) {
         state.status = 'victory';
         state.winner = piece.color;
-        state.endReason = `${def.name} reached rank ${ability.targetRank ?? 8}!`;
+        state.endReason = `${def.name} reached rank ${targetR}!`;
         tag = 'VICTORY';
       }
       break;
@@ -1627,7 +1699,7 @@ function executeAbilityEffect(
   ) {
     const fallbackSquares =
       ability.type === 'push_pull'
-        ? getPatternSquares(center, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos)
+        ? getPatternSquares(center, ability.size ?? 3, ability.tilePattern ?? 'square', piecePos, state.board)
         : [center];
     paintSquaresOnBoard(state, fallbackSquares, ability, piece.color, vfxColor, 3);
   }
@@ -1636,8 +1708,9 @@ function executeAbilityEffect(
 }
 
 function tickCooldownsAndFreeze(state: GameState, finishingColor: PieceColor): void {
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  const { ranks, files } = getBoardDims(state);
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p) continue;
       if (p.color === finishingColor) {
@@ -1780,7 +1853,7 @@ function applyMoveCore(
     piece.hasMoved = true;
 
     // Pawn promotion
-    const promoRank = piece.color === 'w' ? 7 : 0;
+    const promoRank = piece.color === 'w' ? state.board.length - 1 : 0;
     if (piece.type === 'p' && !piece.customId && destPos.rank === promoRank) {
       const chosenPromo =
         action.promotion && (state.mode === 'antichess' || action.promotion !== 'k')
@@ -1803,18 +1876,19 @@ function applyMoveCore(
   }
 
   // Update castling rights
+  const topRank = state.board.length - 1;
   if (piece.type === 'k' && !piece.customId) {
     if (piece.color === 'w') state.castling.wK = state.castling.wQ = false;
     else state.castling.bK = state.castling.bQ = false;
   }
   if (action.from.rank === 0 && action.from.file === state.castling.wQRookFile) state.castling.wQ = false;
   if (action.from.rank === 0 && action.from.file === state.castling.wKRookFile) state.castling.wK = false;
-  if (action.from.rank === 7 && action.from.file === state.castling.bQRookFile) state.castling.bQ = false;
-  if (action.from.rank === 7 && action.from.file === state.castling.bKRookFile) state.castling.bK = false;
+  if (action.from.rank === topRank && action.from.file === state.castling.bQRookFile) state.castling.bQ = false;
+  if (action.from.rank === topRank && action.from.file === state.castling.bKRookFile) state.castling.bK = false;
   if (action.to.rank === 0 && action.to.file === state.castling.wQRookFile) state.castling.wQ = false;
   if (action.to.rank === 0 && action.to.file === state.castling.wKRookFile) state.castling.wK = false;
-  if (action.to.rank === 7 && action.to.file === state.castling.bQRookFile) state.castling.bQ = false;
-  if (action.to.rank === 7 && action.to.file === state.castling.bKRookFile) state.castling.bK = false;
+  if (action.to.rank === topRank && action.to.file === state.castling.bQRookFile) state.castling.bQ = false;
+  if (action.to.rank === topRank && action.to.file === state.castling.bKRookFile) state.castling.bK = false;
 
   // Half-move clock
   if (captured || (piece.type === 'p' && !piece.customId)) state.halfMoveClock = 0;
@@ -1888,8 +1962,8 @@ function applyMoveCore(
 
 function countPieces(board: Array<Array<BoardPiece | null>>, color: PieceColor): number {
   let n = 0;
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  for (let r = 0; r < board.length; r++) {
+    for (let f = 0; f < (board[r]?.length ?? 0); f++) {
       if (board[r][f]?.color === color) n++;
     }
   }
@@ -1898,9 +1972,10 @@ function countPieces(board: Array<Array<BoardPiece | null>>, color: PieceColor):
 
 function hasInsufficientMaterial(state: GameState): boolean {
   if (state.mode !== 'standard' && state.mode !== 'chess960') return false;
+  const { ranks, files } = getBoardDims(state);
   const pieces: BoardPiece[] = [];
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
+  for (let r = 0; r < ranks; r++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (p) pieces.push(p);
     }
@@ -1989,8 +2064,9 @@ function evaluateEndConditions(state: GameState, moverColor: PieceColor): void {
 
   // Racing Kings
   if (state.mode === 'racingKings') {
-    const wFinished = wKing?.rank === 7;
-    const bFinished = bKing?.rank === 7;
+    const topRank = state.board.length - 1;
+    const wFinished = wKing?.rank === topRank;
+    const bFinished = bKing?.rank === topRank;
     if (moverColor === 'w' && wFinished && !bFinished) {
       state.racingWhiteFinished = true;
     } else if (moverColor === 'b') {
@@ -2243,12 +2319,13 @@ export function applyAbility(
   return { ok: true, state: next };
 }
 
-/** Export board state as extended Custom FEN (identical to standard FEN when no custom pieces exist) */
+/** Export board state as extended Custom FEN (identical to standard FEN on 8x8 with no custom pieces) */
 export function toCustomFEN(state: GameState): string {
+  const { ranks, files } = getBoardDims(state);
   let placement = '';
-  for (let r = 7; r >= 0; r--) {
+  for (let r = ranks - 1; r >= 0; r--) {
     let empty = 0;
-    for (let f = 0; f < 8; f++) {
+    for (let f = 0; f < files; f++) {
       const p = state.board[r][f];
       if (!p) {
         empty++;
@@ -2269,10 +2346,12 @@ export function toCustomFEN(state: GameState): string {
   }
 
   let castlingStr = '';
-  if (state.castling.wK) castlingStr += 'K';
-  if (state.castling.wQ) castlingStr += 'Q';
-  if (state.castling.bK) castlingStr += 'k';
-  if (state.castling.bQ) castlingStr += 'q';
+  if (ranks === 8 && files === 8) {
+    if (state.castling.wK) castlingStr += 'K';
+    if (state.castling.wQ) castlingStr += 'Q';
+    if (state.castling.bK) castlingStr += 'k';
+    if (state.castling.bQ) castlingStr += 'q';
+  }
 
   const ep = state.enPassant ? toAlgebraic(state.enPassant) : '-';
   return `${placement} ${state.turn} ${castlingStr || '-'} ${ep} ${state.halfMoveClock} ${state.fullMoveNumber}`;
@@ -2281,19 +2360,23 @@ export function toCustomFEN(state: GameState): string {
 export function createEmptyBoardState(
   mode: ChessMode = 'custom',
   customPieces: Record<string, CustomPieceDef> = {},
+  ranks = 8,
+  files = 8,
 ): GameState {
+  const safeRanks = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(ranks)));
+  const safeFiles = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(files)));
   const state: GameState = {
     mode,
-    board: makeEmptyBoard(),
+    board: makeEmptyBoard(safeRanks, safeFiles),
     turn: 'w',
     castling: {
       wK: false,
       wQ: false,
       bK: false,
       bQ: false,
-      wKRookFile: 7,
+      wKRookFile: safeFiles - 1,
       wQRookFile: 0,
-      bKRookFile: 7,
+      bKRookFile: safeFiles - 1,
       bQRookFile: 0,
     },
     enPassant: null,
@@ -2314,7 +2397,86 @@ export function createEmptyBoardState(
   return state;
 }
 
-/** Parse either a standard FEN or an extended Custom FEN (with [W:id] / [B:id] tokens) */
+/** Resize an existing board state while keeping all pieces that fit inside the new dimensions. */
+export function resizeBoardState(prev: GameState, newRanks: number, newFiles: number): GameState {
+  const safeRanks = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(newRanks)));
+  const safeFiles = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(newFiles)));
+  const next = createEmptyBoardState(prev.mode, prev.customPieces, safeRanks, safeFiles);
+  const oldDims = getBoardDims(prev);
+  const copyRanks = Math.min(oldDims.ranks, safeRanks);
+  const copyFiles = Math.min(oldDims.files, safeFiles);
+  for (let r = 0; r < copyRanks; r++) {
+    for (let f = 0; f < copyFiles; f++) {
+      const p = prev.board[r][f];
+      if (p) next.board[r][f] = { ...p };
+    }
+  }
+  next.turn = prev.turn;
+  next.halfMoveClock = prev.halfMoveClock;
+  next.fullMoveNumber = prev.fullMoveNumber;
+  if (prev.enPassant && prev.enPassant.rank < safeRanks && prev.enPassant.file < safeFiles) {
+    next.enPassant = { ...prev.enPassant };
+  }
+  if (safeRanks === 8 && safeFiles === 8) {
+    next.castling = { ...prev.castling };
+    if (next.board[0][4]?.type !== 'k' || next.board[0][4]?.color !== 'w') {
+      next.castling.wK = false;
+      next.castling.wQ = false;
+    } else {
+      if (next.board[0][7]?.type !== 'r' || next.board[0][7]?.color !== 'w') next.castling.wK = false;
+      if (next.board[0][0]?.type !== 'r' || next.board[0][0]?.color !== 'w') next.castling.wQ = false;
+    }
+    if (next.board[7][4]?.type !== 'k' || next.board[7][4]?.color !== 'b') {
+      next.castling.bK = false;
+      next.castling.bQ = false;
+    } else {
+      if (next.board[7][7]?.type !== 'r' || next.board[7][7]?.color !== 'b') next.castling.bK = false;
+      if (next.board[7][0]?.type !== 'r' || next.board[7][0]?.color !== 'b') next.castling.bQ = false;
+    }
+  }
+  next.positionCounts = { [getPositionKey(next)]: 1 };
+  return next;
+}
+
+/** Creates a balanced starting army scaled to any custom board size (standard FIDE on 8x8). */
+export function createSizedStartingBoardState(
+  mode: ChessMode = 'custom',
+  customPieces: Record<string, CustomPieceDef> = {},
+  ranks = 8,
+  files = 8,
+): GameState {
+  const safeRanks = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(ranks)));
+  const safeFiles = Math.max(MIN_BOARD_SIZE, Math.min(MAX_BOARD_SIZE, Math.round(files)));
+  if (safeRanks === 8 && safeFiles === 8) {
+    return createInitialGameState(mode, { customPieces });
+  }
+  const state = createEmptyBoardState(mode, customPieces, safeRanks, safeFiles);
+  const backRankByWidth: Record<number, StandardPieceType[]> = {
+    4: ['r', 'q', 'k', 'r'],
+    5: ['r', 'n', 'q', 'k', 'r'],
+    6: ['r', 'n', 'q', 'k', 'n', 'r'],
+    7: ['r', 'n', 'b', 'q', 'k', 'b', 'r'],
+    8: ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+    9: ['r', 'n', 'b', 'q', 'k', 'q', 'b', 'n', 'r'],
+    10: ['r', 'n', 'b', 'q', 'k', 'b', 'q', 'b', 'n', 'r'],
+    11: ['r', 'n', 'b', 'q', 'q', 'k', 'q', 'b', 'b', 'n', 'r'],
+    12: ['r', 'n', 'b', 'q', 'b', 'q', 'k', 'b', 'q', 'b', 'n', 'r'],
+  };
+  const line = backRankByWidth[safeFiles] ?? backRankByWidth[8];
+  const topRank = safeRanks - 1;
+  for (let f = 0; f < safeFiles; f++) {
+    state.board[0][f] = createStandardPiece(line[f], 'w');
+    state.board[topRank][f] = createStandardPiece(line[f], 'b');
+    if (safeRanks >= 5) {
+      state.board[1][f] = createStandardPiece('p', 'w');
+      state.board[topRank - 1][f] = createStandardPiece('p', 'b');
+    }
+  }
+  state.positionCounts = { [getPositionKey(state)]: 1 };
+  return state;
+}
+
+/** Parse either a standard FEN or an extended Custom FEN (supports 4x4–16x16 & [W:id] / [B:id] tokens) */
 export function parseCustomFEN(
   fenInput: string,
   mode: ChessMode = 'custom',
@@ -2332,25 +2494,28 @@ export function parseCustomFEN(
   const fullRaw = parts[5] ?? '1';
 
   const ranks = placement.split('/');
-  if (ranks.length !== 8) {
-    return { ok: false, error: `Expected 8 ranks separated by "/" (got ${ranks.length}).` };
+  const numRanks = ranks.length;
+  if (numRanks < MIN_BOARD_SIZE || numRanks > 16) {
+    return {
+      ok: false,
+      error: `Board height must be between ${MIN_BOARD_SIZE} and 16 ranks (got ${numRanks}).`,
+    };
   }
 
-  const board = makeEmptyBoard();
   let hasCustomPieces = false;
   const missingCustomIds = new Set<string>();
   const stdMap: Record<string, StandardPieceType> = { p: 'p', n: 'n', b: 'b', r: 'r', q: 'q', k: 'k' };
 
-  for (let i = 0; i < 8; i++) {
-    const rankIdx = 7 - i; // FEN starts at rank 8
+  const parsedRows: Array<Array<BoardPiece | null>> = [];
+  let expectedFiles = -1;
+
+  for (let i = 0; i < numRanks; i++) {
+    const rankIdx = numRanks - 1 - i; // FEN starts at top rank
     const rowStr = ranks[i];
-    let fileIdx = 0;
+    const rowCells: Array<BoardPiece | null> = [];
     let cursor = 0;
 
     while (cursor < rowStr.length) {
-      if (fileIdx >= 8) {
-        return { ok: false, error: `Rank ${rankIdx + 1} has more than 8 squares.` };
-      }
       const ch = rowStr[cursor];
       if (ch === '[') {
         const end = rowStr.indexOf(']', cursor);
@@ -2368,18 +2533,23 @@ export function parseCustomFEN(
         const def = customPieces[customId];
         hasCustomPieces = true;
         if (def) {
-          const piece = createCustomBoardPiece(def, color);
-          board[rankIdx][fileIdx] = piece;
+          rowCells.push(createCustomBoardPiece(def, color));
         } else {
           missingCustomIds.add(customId);
-          // Fallback to a queen so the position remains inspectable
-          board[rankIdx][fileIdx] = createStandardPiece('q', color);
+          rowCells.push(createStandardPiece('q', color));
         }
-        fileIdx += 1;
         cursor = end + 1;
-      } else if (ch >= '1' && ch <= '8') {
-        fileIdx += parseInt(ch, 10);
-        cursor += 1;
+      } else if (ch >= '0' && ch <= '9') {
+        let numEnd = cursor;
+        while (numEnd < rowStr.length && rowStr[numEnd] >= '0' && rowStr[numEnd] <= '9') {
+          numEnd += 1;
+        }
+        const count = parseInt(rowStr.slice(cursor, numEnd), 10);
+        if (!Number.isFinite(count) || count <= 0 || count > 16) {
+          return { ok: false, error: `Invalid empty square count "${rowStr.slice(cursor, numEnd)}" on rank ${rankIdx + 1}.` };
+        }
+        for (let e = 0; e < count; e++) rowCells.push(null);
+        cursor = numEnd;
       } else {
         const lower = ch.toLowerCase();
         const std = stdMap[lower];
@@ -2388,54 +2558,82 @@ export function parseCustomFEN(
         }
         const color: PieceColor = ch === ch.toUpperCase() ? 'w' : 'b';
         const piece = createStandardPiece(std, color);
-        // Mark pawns moved if not on their starting rank
-        if (std === 'p' && ((color === 'w' && rankIdx !== 1) || (color === 'b' && rankIdx !== 6))) {
+        if (
+          std === 'p' &&
+          ((color === 'w' && rankIdx !== 1) || (color === 'b' && rankIdx !== numRanks - 2))
+        ) {
           piece.hasMoved = true;
         }
-        board[rankIdx][fileIdx] = piece;
-        fileIdx += 1;
+        rowCells.push(piece);
         cursor += 1;
+      }
+      if (rowCells.length > 16) {
+        return { ok: false, error: `Rank ${rankIdx + 1} has more than 16 squares.` };
       }
     }
 
-    if (fileIdx !== 8) {
-      return { ok: false, error: `Rank ${rankIdx + 1} has ${fileIdx} squares instead of 8.` };
+    if (expectedFiles === -1) {
+      expectedFiles = rowCells.length;
+      if (expectedFiles < MIN_BOARD_SIZE || expectedFiles > 16) {
+        return {
+          ok: false,
+          error: `Board width must be between ${MIN_BOARD_SIZE} and 16 files (got ${expectedFiles}).`,
+        };
+      }
+    } else if (rowCells.length !== expectedFiles) {
+      return {
+        ok: false,
+        error: `Rank ${rankIdx + 1} has ${rowCells.length} squares instead of ${expectedFiles}.`,
+      };
+    }
+
+    parsedRows[rankIdx] = rowCells;
+  }
+
+  const numFiles = expectedFiles;
+  const board = makeEmptyBoard(numRanks, numFiles);
+  for (let r = 0; r < numRanks; r++) {
+    for (let f = 0; f < numFiles; f++) {
+      board[r][f] = parsedRows[r]?.[f] ?? null;
     }
   }
 
   const turn: PieceColor = turnRaw === 'b' ? 'b' : 'w';
+  const isStd8x8 = numRanks === 8 && numFiles === 8;
   const castling: CastlingRights = {
-    wK: castleRaw.includes('K'),
-    wQ: castleRaw.includes('Q'),
-    bK: castleRaw.includes('k'),
-    bQ: castleRaw.includes('q'),
-    wKRookFile: 7,
+    wK: isStd8x8 && castleRaw.includes('K'),
+    wQ: isStd8x8 && castleRaw.includes('Q'),
+    bK: isStd8x8 && castleRaw.includes('k'),
+    bQ: isStd8x8 && castleRaw.includes('q'),
+    wKRookFile: numFiles - 1,
     wQRookFile: 0,
-    bKRookFile: 7,
+    bKRookFile: numFiles - 1,
     bQRookFile: 0,
   };
 
-  // Validate castling squares match actual king/rook presence
-  if (board[0][4]?.type !== 'k' || board[0][4]?.color !== 'w') {
-    castling.wK = false;
-    castling.wQ = false;
-  } else {
-    if (board[0][7]?.type !== 'r' || board[0][7]?.color !== 'w') castling.wK = false;
-    if (board[0][0]?.type !== 'r' || board[0][0]?.color !== 'w') castling.wQ = false;
-  }
-  if (board[7][4]?.type !== 'k' || board[7][4]?.color !== 'b') {
-    castling.bK = false;
-    castling.bQ = false;
-  } else {
-    if (board[7][7]?.type !== 'r' || board[7][7]?.color !== 'b') castling.bK = false;
-    if (board[7][0]?.type !== 'r' || board[7][0]?.color !== 'b') castling.bQ = false;
+  if (isStd8x8) {
+    // Validate castling squares match actual king/rook presence
+    if (board[0][4]?.type !== 'k' || board[0][4]?.color !== 'w') {
+      castling.wK = false;
+      castling.wQ = false;
+    } else {
+      if (board[0][7]?.type !== 'r' || board[0][7]?.color !== 'w') castling.wK = false;
+      if (board[0][0]?.type !== 'r' || board[0][0]?.color !== 'w') castling.wQ = false;
+    }
+    if (board[7][4]?.type !== 'k' || board[7][4]?.color !== 'b') {
+      castling.bK = false;
+      castling.bQ = false;
+    } else {
+      if (board[7][7]?.type !== 'r' || board[7][7]?.color !== 'b') castling.bK = false;
+      if (board[7][0]?.type !== 'r' || board[7][0]?.color !== 'b') castling.bQ = false;
+    }
   }
 
-  const ep = epRaw !== '-' ? fromAlgebraic(epRaw) : null;
+  const ep = epRaw !== '-' ? fromAlgebraic(epRaw, board) : null;
   const halfMoveClock = Math.max(0, parseInt(halfRaw, 10) || 0);
   const fullMoveNumber = Math.max(1, parseInt(fullRaw, 10) || 1);
 
-  const effectiveMode: ChessMode = hasCustomPieces ? 'custom' : mode;
+  const effectiveMode: ChessMode = hasCustomPieces || !isStd8x8 ? 'custom' : mode;
   const state: GameState = {
     mode: effectiveMode,
     board,

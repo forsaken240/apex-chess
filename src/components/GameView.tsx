@@ -19,6 +19,7 @@ import {
   fromAlgebraic,
   getLegalDrops,
   getLegalMoves,
+  isStandardBoardSize,
   toFEN,
 } from '../shared/chessEngine';
 import { chooseBotDecision, evaluatePosition } from '../shared/customBot';
@@ -191,9 +192,10 @@ export function GameView({
   const hiddenFromStockfishCount = useMemo(() => {
     if (!showStockfishPov) return 0;
     let count = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let f = 0; f < 8; f++) {
-        const p = game.board[r][f];
+    for (let r = 0; r < game.board.length; r++) {
+      const row = game.board[r];
+      for (let f = 0; f < row.length; f++) {
+        const p = row[f];
         if (p && p.color !== stockfishColor && p.invisibleTurns && p.invisibleTurns > 0) {
           count++;
         }
@@ -338,7 +340,9 @@ export function GameView({
 
     const runAi = async () => {
       const useNativeStockfish =
-        (game.mode === 'standard' || game.mode === 'chess960') && sfRef.current?.isAvailable();
+        isStandardBoardSize(game) &&
+        (game.mode === 'standard' || game.mode === 'chess960') &&
+        sfRef.current?.isAvailable();
 
       await new Promise((r) => window.setTimeout(r, 380));
       if (cancelled) return;
